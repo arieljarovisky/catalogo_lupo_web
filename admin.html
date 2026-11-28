@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=21">
+  <link rel="stylesheet" href="/styles.css?v=33">
 </head>
 <body>
   <div class="topbar">
@@ -93,7 +93,28 @@
     </section>
 
     <section id="panel-catalogs" class="panel">
-      <p class="muted" style="margin:0 0 18px;">Los PDF de Argentina son el surtido que ya traés. Los de Brasil son la línea completa para armar pedidos FOB.</p>
+      <div class="custom-catalogs-head">
+        <div>
+          <h2 class="admin-section-title" style="margin-top:0;">Tus catálogos</h2>
+          <p class="muted admin-section-copy">Armá un catálogo con los productos que elijas. El PDF se genera solo, con las fotos, talles y colores del catálogo.</p>
+        </div>
+        <button id="newCustomCatalogBtn" class="btn btn-black" type="button">Nuevo catálogo</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Catálogo</th>
+              <th>Artículos</th>
+              <th>Precios</th>
+              <th>Actualizado</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="customCatalogRows"></tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin:28px 0 18px;">Los PDF de Argentina son el surtido que ya traés. Los de Brasil son la línea completa para armar pedidos FOB.</p>
       <div class="toolbar">
         <span class="muted" id="catalogStats"></span>
       </div>
@@ -332,7 +353,68 @@
     </aside>
   </div>
 
+  <div id="catalogBuilder" class="editor-drawer" hidden>
+    <div class="editor-backdrop" data-close-builder></div>
+    <aside class="editor-panel catalog-builder-panel" role="dialog" aria-labelledby="builderTitle">
+      <div class="cart-panel-head catalog-builder-head">
+        <div>
+          <h2 id="builderTitle">Nuevo catálogo</h2>
+          <p id="builderCount" class="muted">0 productos elegidos</p>
+        </div>
+        <button id="closeBuilder" class="btn btn-ghost" type="button">Cerrar</button>
+      </div>
+      <div class="catalog-builder-body">
+        <div class="catalog-builder-form">
+          <div class="field">
+            <label for="builderName">Nombre</label>
+            <input id="builderName" maxlength="80" placeholder="Ej: Lencería verano 2027">
+          </div>
+          <div class="field">
+            <label for="builderSubtitle">Bajada (opcional)</label>
+            <input id="builderSubtitle" maxlength="80" placeholder="Ej: Selección para mayoristas">
+          </div>
+          <div class="field">
+            <label for="builderPriceList">Precios en el PDF</label>
+            <select id="builderPriceList"></select>
+          </div>
+        </div>
+        <div class="catalog-builder-cols">
+          <div class="catalog-builder-pick">
+            <div class="catalog-builder-filters">
+              <input id="builderSearch" placeholder="Buscar código o nombre">
+              <select id="builderScope" class="sort-select">
+                <option value="local">Argentina</option>
+                <option value="brasil">Brasil</option>
+                <option value="">Todos</option>
+              </select>
+              <select id="builderCatalogFilter" class="sort-select"></select>
+            </div>
+            <div class="catalog-builder-pick-bar">
+              <span class="muted" id="builderResultCount"></span>
+              <button id="builderAddAll" class="btn btn-ghost" type="button">Agregar todos los de la lista</button>
+            </div>
+            <div id="builderResults" class="builder-grid"></div>
+          </div>
+          <div class="catalog-builder-selected">
+            <div class="catalog-builder-pick-bar">
+              <b>En el catálogo</b>
+              <button id="builderClear" class="btn btn-ghost" type="button">Vaciar</button>
+            </div>
+            <p class="muted" style="margin:0 0 8px;font-size:12px;">Este es el orden del PDF. Usá las flechas para moverlos.</p>
+            <ol id="builderSelected" class="builder-selected-list"></ol>
+          </div>
+        </div>
+      </div>
+      <div class="cart-panel-foot catalog-builder-foot">
+        <button id="deleteBuilderCatalog" class="btn btn-ghost" type="button" hidden>Borrar catálogo</button>
+        <span class="spacer"></span>
+        <button id="saveBuilder" class="btn btn-ghost" type="button">Guardar</button>
+        <button id="saveBuilderPdf" class="btn btn-black" type="button">Guardar y ver PDF</button>
+      </div>
+    </aside>
+  </div>
+
   <script src="/js/common.js?v=7"></script>
-  <script src="/js/admin.js?v=14"></script>
+  <script src="/js/admin.js?v=15"></script>
 </body>
 </html>

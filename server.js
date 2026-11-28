@@ -13,6 +13,7 @@ const {
 } = require('./lib/db-remote');
 const { USE_PG, fetchPgDb, savePgDb } = require('./lib/db-postgres');
 const { buildXlsx } = require('./lib/xlsx');
+const { buildCatalogPdf } = require('./lib/catalog-pdf');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -259,12 +260,19 @@ function normalizeDb(parsed) {
   data.settings = data.settings && typeof data.settings === 'object' ? data.settings : {};
   if (typeof data.settings.whatsappNumber !== 'string') data.settings.whatsappNumber = '';
   data.customLabels = normalizeCustomLabels(data.customLabels);
+  data.customCatalogs = Array.isArray(data.customCatalogs) ? data.customCatalogs : [];
   if (!data.sessionSecret) data.sessionSecret = crypto.randomBytes(24).toString('hex');
   const validIds = new Set(PRODUCTS.map(p => p.id));
   data.publishedIds = data.publishedIds.filter(id => validIds.has(id));
   for (const id of Object.keys(data.productMeta)) {
     if (!validIds.has(id)) delete data.productMeta[id];
   }
+  data.customCatalogs = data.customCatalogs
+    .filter(c => c && typeof c === 'object' && c.id)
+    .map(c => ({
+      ...c,
+      productIds: (Array.isArray(c.productIds) ? c.productIds : []).filter(id => validIds.has(id))
+    }));
   if (!data.publishedIds.length) data.publishedIds = defaultPublishedIds();
   for (const list of data.priceLists) {
     if (!list.prices || typeof list.prices !== 'object') list.prices = {};
@@ -1592,6 +1600,200 @@ app.get('/api/admin/products', requireAdmin, (req, res) => {
 
 app.get('/api/admin/catalogs', requireAdmin, (req, res) => {
   res.json({ catalogs: adminCatalogSummaries() });
+});
+
+// ---- Catálogos propios: el admin elige productos y se genera el PDF ----
+
+const COMMON_JS = (() => {
+  try {
+    const context = { window: {} };
+    vm.createContext(context);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'common.js'), 'utf8'), context);
+    return context.window.LupoCommon || null;
+  } catch {
+    return null;
+  }
+})();
+const translate = text => (COMMON_JS ? COMMON_JS.translateText(String(text || '')) : String(text || ''));
+
+function parseCatalogTitle(raw) {
+  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+function parseCatalogProductIds(raw) {
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const id of raw.map(String)) {
+    if (!PRODUCT_BY_ID.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.slice(0, 600);
+}
+
+function customCatalogView(c) {
+  const list = c.priceListId ? getListById(c.priceListId) : null;
+  return {
+    id: c.id,
+    name: c.name,
+    subtitle: c.subtitle || '',
+    productIds: c.productIds || [],
+    productCount: (c.productIds || []).length,
+    priceListId: list ? list.id : '',
+    priceListName: list ? list.name : '',
+    createdAt: c.createdAt || null,
+    updatedAt: c.updatedAt || null
+  };
+}
+
+function findCustomCatalog(id) {
+  return (db.customCatalogs || []).find(c => c.id === id) || null;
+}
+
+app.get('/api/admin/custom-catalogs', requireAdmin, (req, res) => {
+  res.json({ catalogs: (db.customCatalogs || []).map(customCatalogView) });
+});
+
+function applyCustomCatalogBody(target, body) {
+  if (body.name !== undefined) {
+    const name = parseCatalogTitle(body.name);
+    if (!name) return 'Poné un nombre para el catálogo.';
+    target.name = name;
+  }
+  if (body.subtitle !== undefined) target.subtitle = parseCatalogTitle(body.subtitle);
+  if (body.priceListId !== undefined) {
+    const id = String(body.priceListId || '');
+    if (id && !getListById(id)) return 'Lista de precios inválida.';
+    target.priceListId = id;
+  }
+  if (body.productIds !== undefined) {
+    const ids = parseCatalogProductIds(body.productIds);
+    if (!ids) return 'Productos inválidos.';
+    target.productIds = ids;
+  }
+  return null;
+}
+
+app.post('/api/admin/custom-catalogs', requireAdmin, async (req, res) => {
+  const body = req.body || {};
+  const catalog = { id: uid(), name: '', subtitle: '', priceListId: '', productIds: [], createdAt: new Date().toISOString() };
+  const error = applyCustomCatalogBody(catalog, { name: body.name ?? '', ...body });
+  if (error) return res.status(400).json({ error });
+  catalog.updatedAt = catalog.createdAt;
+  db.customCatalogs = [...(db.customCatalogs || []), catalog];
+  await saveDb(db);
+  res.json({ catalog: customCatalogView(catalog) });
+});
+
+app.patch('/api/admin/custom-catalogs/:id', requireAdmin, async (req, res) => {
+  const catalog = findCustomCatalog(req.params.id);
+  if (!catalog) return res.status(404).json({ error: 'Catálogo no encontrado.' });
+  const draft = { ...catalog };
+  const error = applyCustomCatalogBody(draft, req.body || {});
+  if (error) return res.status(400).json({ error });
+  draft.updatedAt = new Date().toISOString();
+  Object.assign(catalog, draft);
+  await saveDb(db);
+  res.json({ catalog: customCatalogView(catalog) });
+});
+
+app.delete('/api/admin/custom-catalogs/:id', requireAdmin, async (req, res) => {
+  const before = (db.customCatalogs || []).length;
+  db.customCatalogs = (db.customCatalogs || []).filter(c => c.id !== req.params.id);
+  if (db.customCatalogs.length === before) return res.status(404).json({ error: 'Catálogo no encontrado.' });
+  await saveDb(db);
+  res.json({ ok: true });
+});
+
+const PDF_IMAGE_TIMEOUT_MS = 10000;
+
+async function fetchImageBuffer(url, headers = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PDF_IMAGE_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { headers, signal: ctrl.signal, redirect: 'follow' });
+    if (!r.ok) return null;
+    return Buffer.from(await r.arrayBuffer());
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Lee una foto para el PDF: del disco si está en el deploy, si no por HTTP.
+ * En Vercel las fotos de /assets no viajan con la función, así que se piden al mismo sitio
+ * (con las cookies del admin, para que funcione también en las vistas previas protegidas).
+ */
+function pdfImageLoader(req) {
+  const host = req.get('x-forwarded-host') || req.get('host');
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+  const origin = `${proto}://${host}`;
+  const cookie = req.get('cookie') || '';
+  return async src => {
+    const raw = String(src || '').trim();
+    if (!raw) return null;
+    if (/^https?:\/\//i.test(raw)) return fetchImageBuffer(raw);
+    const rel = raw.replace(/\\/g, '/').replace(/^\/+/, '').split(/[?#]/)[0];
+    if (rel.includes('..')) return null;
+    const candidates = rel.startsWith('assets/uploads/')
+      ? [path.join(UPLOADS_DIR, path.basename(rel)), path.join(ROOT, rel)]
+      : [path.join(ROOT, rel)];
+    for (const abs of candidates) {
+      try {
+        if (fs.existsSync(abs)) return fs.readFileSync(abs);
+      } catch {}
+    }
+    return fetchImageBuffer(`${origin}/${encodeURI(rel)}`, cookie ? { cookie } : {});
+  };
+}
+
+function pdfFilename(name) {
+  const base = String(name || 'catalogo')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 60);
+  return `${base || 'catalogo'}.pdf`;
+}
+
+app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => {
+  const catalog = findCustomCatalog(req.params.id);
+  if (!catalog) return res.status(404).json({ error: 'Catálogo no encontrado.' });
+  const products = (catalog.productIds || []).map(id => PRODUCT_BY_ID.get(id)).filter(Boolean);
+  if (!products.length) return res.status(400).json({ error: 'El catálogo no tiene productos. Elegí al menos uno.' });
+  const list = catalog.priceListId ? getListById(catalog.priceListId) : null;
+  const items = products.map(p => {
+    const listPrice = list ? list.prices?.[p.id] : null;
+    return {
+      code: p.code,
+      name: translate(resolvedName(p)),
+      sizes: sizesFromValue(p.sizes).filter(sz => sz !== 'Único'),
+      colors: resolvedColors(p).map(c => ({ name: translate(c.name), image: c.image })),
+      image: resolvedImage(p),
+      priceArs: Number.isFinite(listPrice) ? listPrice : null
+    };
+  });
+  const date = new Date().toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
+  try {
+    const pdf = await buildCatalogPdf({
+      title: catalog.name,
+      subtitle: catalog.subtitle || '',
+      items,
+      loadImage: pdfImageLoader(req),
+      showPrices: Boolean(list),
+      priceNote: list ? `Precios de la lista ${list.name}, sin IVA. Sujetos a cambios sin previo aviso.` : '',
+      infoLine: `${items.length} ${items.length === 1 ? 'artículo' : 'artículos'} · ${date.charAt(0).toUpperCase()}${date.slice(1)}`
+    });
+    const filename = pdfFilename(catalog.name);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdf);
+  } catch (err) {
+    console.error('No se pudo generar el PDF del catálogo:', err);
+    res.status(500).json({ error: 'No se pudo generar el PDF. Probá de nuevo.' });
+  }
 });
 
 app.patch('/api/admin/products/visibility', requireAdmin, async (req, res) => {
