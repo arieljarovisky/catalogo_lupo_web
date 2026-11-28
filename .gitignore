@@ -6,3 +6,8 @@ tmp_pdf_text/
 .env.local
 .env*.local
 
+
+# Archivos basura del sistema / Python
+.DS_Store
+__pycache__/
+*.pyc
