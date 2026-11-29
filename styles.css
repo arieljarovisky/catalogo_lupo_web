@@ -2261,3 +2261,51 @@ button, input, select, textarea { font-family: var(--font); }
 .modal-thumb img { width: 100%; height: 100%; object-fit: contain; padding: 0 !important; mix-blend-mode: normal !important; max-height: none !important; }
 .modal-thumb.active { border-color: #111; }
 @media (max-width: 640px) { .modal-thumb { width: 44px; height: 44px; } }
+/* Tarjeta: colores y talles en cuadraditos debajo del nombre */
+.card-variants { display: flex; flex-direction: column; gap: 6px; }
+.card-swatches, .card-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.card-swatches .swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, .18);
+  flex: none;
+}
+.card-swatches .swatch-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 8px;
+  text-transform: uppercase;
+}
+.card-swatches .swatch-more { font-size: 11px; color: var(--muted); }
+.card-sizes .size-box {
+  min-width: 22px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 640px) {
+  .card-swatches .swatch { width: 14px; height: 14px; }
+  .card-sizes .size-box { font-size: 10px; min-width: 18px; padding: 1px 4px; }
+}
+.modal-swatches { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.modal-swatch { display: inline-flex; align-items: center; gap: 6px; }
+.modal-swatch .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .18); display: inline-block; }
