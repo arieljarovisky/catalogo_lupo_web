@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=33">
+  <link rel="stylesheet" href="/styles.css?v=34">
 </head>
 <body>
   <div class="topbar">
@@ -393,6 +393,11 @@
               </select>
               <select id="builderCatalogFilter" class="sort-select"></select>
             </div>
+            <details class="builder-paste">
+              <summary>Pegar una lista de códigos</summary>
+              <textarea id="builderCodes" rows="3" placeholder="Ej: 70050-003 71053-001 77353-002 (uno por línea o separados por espacios)"></textarea>
+              <button id="builderAddCodes" class="btn btn-ghost" type="button">Agregar códigos</button>
+            </details>
             <div class="catalog-builder-pick-bar">
               <span class="muted" id="builderResultCount"></span>
               <button id="builderAddAll" class="btn btn-ghost" type="button">Agregar todos los de la lista</button>
@@ -419,6 +424,6 @@
   </div>
 
   <script src="/js/common.js?v=7"></script>
-  <script src="/js/admin.js?v=16"></script>
+  <script src="/js/admin.js?v=17"></script>
 </body>
 </html>

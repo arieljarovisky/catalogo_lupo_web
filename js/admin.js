@@ -734,6 +734,30 @@ function bindCatalogBuilder() {
     card.setAttribute('aria-pressed', String(on));
     renderBuilderSelected();
   });
+  $('builderAddCodes').addEventListener('click', () => {
+    const wanted = ($('builderCodes').value.match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|\d{3,}/g) || []).map(c => c.toUpperCase());
+    if (!wanted.length) {
+      showFlash('Pegá al menos un código.', true);
+      return;
+    }
+    const current = new Set(builderIds);
+    const missing = [];
+    let added = 0;
+    for (const code of wanted) {
+      // Si un código está en dos catálogos, se usa el primero de la lista general.
+      const match = products.find(p => String(p.code || '').toUpperCase() === code);
+      if (!match) { missing.push(code); continue; }
+      if (current.has(match.id)) continue;
+      builderIds.push(match.id);
+      current.add(match.id);
+      added += 1;
+    }
+    renderBuilder();
+    $('builderCodes').value = missing.join(' ');
+    showFlash(missing.length
+      ? `Agregados ${added}. No encontré: ${missing.join(', ')}`
+      : `Agregados ${added} productos.`, Boolean(missing.length));
+  });
   $('builderAddAll').addEventListener('click', () => {
     const current = new Set(builderIds);
     for (const p of builderFiltered()) {
