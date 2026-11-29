@@ -27,7 +27,7 @@ const {
 const { buildXlsx } = require('./lib/xlsx');
 const { readPriceEntries, matchPriceEntries } = require('./lib/price-import');
 const { buildCatalogPdf, PRODUCTS_PER_PAGE, FIRST_PRODUCT_PAGE } = require('./lib/catalog-pdf');
-const { translateProduct } = require('./lib/traducciones');
+const { translateProduct, translateColorName } = require('./lib/traducciones');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -722,6 +722,7 @@ function allResolvedColors(p) {
     return {
       code: c.code,
       name: c.name,
+      sourceName: c.sourceName || '',
       hex: c.hex || '',
       image: custom || c.image || '',
       originalImage: c.image || '',
@@ -731,7 +732,8 @@ function allResolvedColors(p) {
   });
   const extras = (Array.isArray(meta.extraColors) ? meta.extraColors : []).map(c => ({
     code: c.code,
-    name: c.name,
+    name: translateColorName(c.name),
+    sourceName: c.name,
     hex: COLOR_INFO.get(String(c.code))?.hex || '',
     image: overrides[c.code] || '',
     originalImage: '',
