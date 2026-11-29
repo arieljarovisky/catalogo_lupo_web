@@ -28,6 +28,7 @@ const { buildXlsx } = require('./lib/xlsx');
 const { readPriceEntries, matchPriceEntries } = require('./lib/price-import');
 const { buildCatalogPdf, PRODUCTS_PER_PAGE, FIRST_PRODUCT_PAGE } = require('./lib/catalog-pdf');
 const { translateProduct, translateColorName } = require('./lib/traducciones');
+const seo = require('./lib/seo');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -1265,6 +1266,13 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.use(ensureDb);
+// Admin, login, pedidos y API privada: nunca en Google.
+app.use((req, res, next) => {
+  if (/^\/(admin|login|brasil|pedido|orders)(\/|$)|^\/api\/(?!catalog$|catalogs\/)/.test(req.path)) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
+  next();
+});
 app.use(cookieSession);
 
 const staticImageHeaders = {
@@ -1320,7 +1328,38 @@ app.get('/login', (req, res) => {
   res.sendFile(path.join(ROOT, 'login.html'));
 });
 // El catálogo es público: cualquiera lo ve, pero los precios solo con usuario.
-app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'index.html')));
+app.get('/', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  if (seo.isPreviewHost(req)) res.setHeader('X-Robots-Tag', 'noindex');
+  res.type('html').send(seo.renderHome({ base: seo.siteBaseUrl(req, IS_VERCEL), noindex: seo.isPreviewHost(req) }));
+});
+
+// Página pública de cada producto (para Google y para compartir): abre el catálogo con la ficha del producto.
+app.get('/producto/:slug', (req, res) => {
+  const index = publicSeoIndex();
+  const slug = String(req.params.slug || '').toLowerCase();
+  const entry = index.bySlug.get(slug);
+  if (!entry) {
+    const moved = seo.findMovedProduct(index, slug);
+    if (moved) return res.redirect(301, moved.url);
+    res.status(404).setHeader('X-Robots-Tag', 'noindex');
+    return res.type('html').send(seo.renderHome({ base: seo.siteBaseUrl(req, IS_VERCEL), noindex: true }));
+  }
+  res.setHeader('Cache-Control', 'no-cache');
+  if (seo.isPreviewHost(req)) res.setHeader('X-Robots-Tag', 'noindex');
+  res.type('html').send(seo.renderProduct({ base: seo.siteBaseUrl(req, IS_VERCEL), entry, noindex: seo.isPreviewHost(req) }));
+});
+
+app.get('/robots.txt', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  if (seo.isPreviewHost(req)) return res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+  res.type('text/plain').send(seo.renderRobots(seo.siteBaseUrl(req, IS_VERCEL)));
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('application/xml').send(seo.renderSitemap(seo.siteBaseUrl(req, IS_VERCEL), publicSeoIndex()));
+});
 app.get('/brasil', sendHtmlIfAuth('index.html', 'admin'));
 app.get('/brasil/pedido', sendHtmlIfAuth('pedido-brasil.html', 'admin'));
 app.get('/admin', sendHtmlIfAuth('admin.html', 'admin'));
@@ -1674,6 +1713,40 @@ async function sendOrderExcel(req, res) {
 app.get('/pedido/:token', sendOrderExcel);
 app.get('/api/pedido/:token', sendOrderExcel);
 
+/**
+ * Productos que ve un visitante sin usuario, con su URL pública (/producto/...).
+ * Lista blanca de campos: nunca lleva precios, listas de precios ni stock.
+ */
+function publicSeoIndex() {
+  const published = new Set(db.publishedIds);
+  const toSeoItem = (p, catalog) => {
+    const v = catalogProduct(p, null, { forArgentina: true, includeStock: false });
+    return {
+      id: v.id,
+      code: v.code,
+      name: v.name,
+      category: v.category,
+      catalog: catalog || v.catalog,
+      image: v.image,
+      images: v.images,
+      colors: (v.colors || []).map(({ code, name, image }) => ({ code, name, image })),
+      sizes: v.sizes,
+      description: v.description
+    };
+  };
+  const items = PRODUCTS.filter(p => isArgentinaProduct(p) && published.has(p.id)).map(p => toSeoItem(p));
+  const seen = new Set(items.map(i => i.id));
+  for (const custom of webCustomCatalogs()) {
+    for (const id of custom.productIds) {
+      const p = PRODUCT_BY_ID.get(id);
+      if (!p || seen.has(id)) continue;
+      seen.add(id);
+      items.push(toSeoItem(p, custom.name));
+    }
+  }
+  return seo.buildPublicIndex(items);
+}
+
 app.get('/api/catalog', async (req, res) => {
   const user = getSessionUser(req);
   res.setHeader('Cache-Control', 'private, no-store');
@@ -1721,6 +1794,11 @@ app.get('/api/catalog', async (req, res) => {
     if (count) {
       summaries.push({ catalog: custom.name, cover: '', pdf: `/api/catalogs/${encodeURIComponent(custom.id)}/pdf`, count, custom: true });
     }
+  }
+  const seoIndex = publicSeoIndex();
+  for (const item of items) {
+    const entry = seoIndex.byId.get(item.id);
+    if (entry) item.url = entry.url;
   }
   sendGzipJson(req, res, {
     products: items,

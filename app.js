@@ -750,7 +750,11 @@ async function init() {
   });
   $('grid').addEventListener('click', e => {
     const btn = e.target.closest('[data-open]');
-    if (btn) openModal(btn.dataset.open);
+    if (!btn) return;
+    // Los links a /producto/... se pueden abrir en otra pestaña (Ctrl/Cmd + clic).
+    if (btn.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return;
+    e.preventDefault();
+    openModal(btn.dataset.open);
   });
   bindInfiniteScroll();
   $('offerCards').addEventListener('click', e => {
@@ -853,6 +857,8 @@ async function init() {
   });
   setCatalogStatus('');
   render();
+  // Entró por la página de un producto (/producto/...): se abre su ficha.
+  if (window.LUPO_PRODUCT_ID && !brasilMode) openModal(window.LUPO_PRODUCT_ID);
 }
 
 function debounce(fn, ms) {
@@ -1082,7 +1088,9 @@ function card(p) {
       <div class="meta"><span class="pill">${escapeHtml(catalogLabel(p.catalog))}</span><span class="pill">${escapeHtml(idx?.categoryLabel || translateText(p.category))}</span></div>
       <p class="desc">${escapeHtml(idx?.desc || p.description || 'Sin descripción cargada.')}</p>
       <div class="card-actions">
-        <button class="btn btn-black" data-open="${p.id}">${isPublicMode() ? 'Ver detalle' : 'Pedir'}</button>
+        ${p.url && !brasilMode
+          ? `<a class="btn btn-black" href="${escapeHtml(p.url)}" data-open="${p.id}">${isPublicMode() ? 'Ver detalle' : 'Pedir'}</a>`
+          : `<button class="btn btn-black" data-open="${p.id}">${isPublicMode() ? 'Ver detalle' : 'Pedir'}</button>`}
       </div>
     </div>
   </article>`;
@@ -1290,7 +1298,7 @@ function catalogSourceHtml(p) {
   }
   const brasilPdf = /(^|\/)pdfs\/lupo-/.test(p.pdf || '');
   if (!p.pdf || (brasilPdf && !brasilMode)) return '—';
-  const href = p.pdf.startsWith('http') ? p.pdf : `${p.pdf}${p.page ? `#page=${p.page}` : ''}`;
+  const href = p.pdf.startsWith('http') ? p.pdf : `${p.pdf.startsWith("/") ? "" : "/"}${p.pdf}${p.page ? `#page=${p.page}` : ''}`;
   return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">Ver catálogo${p.page ? `, página ${p.page}` : ''}</a>`;
 }
 
@@ -1325,10 +1333,22 @@ function openModal(id) {
     <tr><td>Origen</td><td>${catalogSourceHtml(p)}</td></tr>`;
   syncModalPhotoEdit();
   $('modal').classList.add('open');
+  // La barra de direcciones muestra el link del producto, para compartirlo.
+  if (!brasilMode && p.url && location.pathname !== p.url) {
+    if (!productPageTitle.saved) productPageTitle.saved = document.title;
+    try { history.replaceState(null, '', p.url); } catch {}
+  }
+  if (!brasilMode && p.url) document.title = `${productDisplayName(p)} (${p.code}) | Lupo mayorista`;
 }
+const productPageTitle = { saved: '' };
 function closeModal() {
+  const wasOpen = $('modal').classList.contains('open');
   $('modal').classList.remove('open');
   modalProduct = null;
+  if (wasOpen && !brasilMode && location.pathname.startsWith('/producto/')) {
+    try { history.replaceState(null, '', '/'); } catch {}
+    document.title = productPageTitle.saved || 'Catálogo mayorista Lupo 2026 | Ropa interior, lencería y medias';
+  }
 }
 
 function onAddToCart(e) {
