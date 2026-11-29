@@ -331,7 +331,12 @@ function renderEditorColors(p) {
     <p class="muted editor-colors-help">Destildá los colores que no tenés: dejan de mostrarse en el catálogo. Se guarda solo.</p>`;
   wrap.innerHTML = toolbar + colors.map(c => {
     const src = c.image || '';
-    const img = src ? `<img src="${escapeHtml(src)}" alt="">` : '<span class="editor-color-empty">Sin foto</span>';
+    const hex = /^#[0-9a-f]{6}$/i.test(String(c.hex || '')) ? c.hex : '';
+    // Los recortes de la grilla del PDF de Brasil no sirven de muestra: se muestra el color real.
+    const isPdfCrop = !c.hasCustomImage && /(^|\/)assets\/colors\/lupo-/.test(src);
+    const img = hex && (isPdfCrop || !src)
+      ? `<span class="editor-color-swatch" style="background:${hex}"></span>`
+      : src ? `<img src="${escapeHtml(src)}" alt="">` : '<span class="editor-color-empty">Sin foto</span>';
     const available = c.available !== false;
     return `<article class="editor-color-card${available ? '' : ' is-unavailable'}" data-color-code="${escapeHtml(c.code)}">
       <div class="editor-color-thumb">${img}</div>

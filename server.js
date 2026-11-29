@@ -696,6 +696,7 @@ function allResolvedColors(p) {
     return {
       code: c.code,
       name: c.name,
+      hex: c.hex || '',
       image: custom || c.image || '',
       originalImage: c.image || '',
       hasCustomImage: Boolean(custom),
@@ -956,7 +957,7 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
     page: p.page,
     image: resolvedImage(p),
     hasCustomImage: Boolean(meta.image),
-    colors: resolvedColors(p).map(({ code, name, image, hasCustomImage }) => ({ code, name, image, hasCustomImage })),
+    colors: resolvedColors(p).map(({ code, name, hex, image, hasCustomImage }) => ({ code, name, hex, image, hasCustomImage })),
     sizes: p.sizes || '',
     // null = no se informa stock (sin sesión, cliente sin permiso o producto oculto).
     stock: !includeStock
@@ -1910,7 +1911,13 @@ app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => 
       code: p.code,
       name: translate(resolvedName(p)),
       sizes: sizesFromValue(p.sizes).filter(sz => sz !== 'Único'),
-      colors: resolvedColors(p).map(c => ({ name: translate(c.name), image: c.image })),
+      colors: resolvedColors(p).map(c => ({
+        name: translate(c.name),
+        hex: c.hex || '',
+        // Los recortes de la grilla de muestras de los PDF de Brasil no sirven como muestra:
+        // para esos se usa el color real (hex). Las fotos subidas a mano sí se usan.
+        image: c.hasCustomImage || !/(^|\/)assets\/colors\/lupo-/.test(String(c.image || '')) ? c.image : ''
+      })),
       image: resolvedImage(p),
       priceArs: Number.isFinite(listPrice) ? listPrice : null
     };

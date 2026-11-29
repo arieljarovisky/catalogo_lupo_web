@@ -995,7 +995,9 @@ function fillCartForm(p) {
       const dup = nameCounts[normalizeText(base)] > 1;
       const label = escapeHtml(dup ? `${base} · ${c.code}` : base);
       const src = colorMainPhoto(c) || '';
-      return `<button type="button" class="choice-chip" data-color="${escapeHtml(c.code)}" data-name="${escapeHtml(translateText(c.name))}" data-image="${escapeHtml(src)}"><span>${label}</span></button>`;
+      const hex = /^#[0-9a-f]{6}$/i.test(String(c.hex || '')) ? c.hex : '';
+      const dot = hex ? `<i class="chip-dot" style="background:${hex}"></i>` : '';
+      return `<button type="button" class="choice-chip" data-color="${escapeHtml(c.code)}" data-name="${escapeHtml(translateText(c.name))}" data-image="${escapeHtml(src)}">${dot}<span>${label}</span></button>`;
     }),
     `<button type="button" class="choice-chip" data-color="${escapeHtml(SURTIDO_COLOR)}" data-name="Surtido" data-image=""><span>Surtido</span></button>`
   ].join('');
