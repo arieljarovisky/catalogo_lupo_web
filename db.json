@@ -35,6 +35,16 @@
       "priceListId": "lista-mayorista",
       "passwordHash": "01f63dcfcd3514330ac8af5002d46ec1:10c5375b85e4f030d388f0dfd593cb12c3aa901d1c3930b8a986923e3656551d7692170198e490004463bda68c1ec91ece7f66ce73fe20c79fd7e60e084d894b",
       "discountPercent": 0
+    },
+    {
+      "id": "cc4032789deedd26",
+      "username": "indumenti",
+      "name": "indumenti sportiva",
+      "passwordHash": "e90a02994dc8def724ead1c983974b34:c5e19dd9412db358d0625886bdca9094415fe165084a5b883a27dcce5258c065846a8a15a1fbbc28aee99fd2917f12f557f21f31f5947078b8772bcdaa15414a",
+      "role": "cliente",
+      "priceListId": "lista-interior",
+      "discountPercent": 0,
+      "showStock": false
     }
   ],
   "settings": {
