@@ -25,6 +25,8 @@ let cartNotes = '';
 let cartMsgTimer = null;
 let whatsappNumber = '';
 let modalProduct = null;
+// Catálogos propios (pestañas armadas en el admin) → URL de su PDF.
+const customCatalogPdfs = new Map();
 // Visitante sin usuario: ve el catálogo pero no precios ni pedidos.
 let contactUrl = '';
 
@@ -155,7 +157,7 @@ function indexProduct(p) {
   productIndex.set(p.id, {
     search: normalizeText(`${translateText(raw)} ${raw}`),
     displayName: productDisplayName(p),
-    desc: translateText(p.description || 'Sin descripción cargada.'),
+    desc: p.description || 'Sin descripción cargada.',
     categoryLabel: translateText(p.category),
     codeKey: normalizeCodeKey(p.code),
     colorKeys: (p.colors || []).map(c => normalizeText(colorLabel(c))),
@@ -604,6 +606,8 @@ async function init() {
   applyTextScale(localStorage.getItem(textScaleKey()) || 'md');
   updateCartBadge();
   updateOrderDock();
+  customCatalogPdfs.clear();
+  for (const c of catalog.catalogs || []) if (c.custom && c.pdf) customCatalogPdfs.set(c.catalog, c.pdf);
   buildCatalogNav(catalog.catalogs || []);
   fillBadgeFilter();
 
@@ -968,7 +972,7 @@ function card(p) {
       <div class="price ${isPublicMode() ? 'locked' : priced ? '' : 'muted'}">${priceHtml(p)}</div>
       ${stockHtml}
       <div class="meta"><span class="pill">${escapeHtml(catalogLabel(p.catalog))}</span><span class="pill">${escapeHtml(idx?.categoryLabel || translateText(p.category))}</span></div>
-      <p class="desc">${escapeHtml(idx?.desc || translateText(p.description || 'Sin descripción cargada.'))}</p>
+      <p class="desc">${escapeHtml(idx?.desc || p.description || 'Sin descripción cargada.')}</p>
       <div class="card-actions">
         <button class="btn btn-black" data-open="${p.id}">${isPublicMode() ? 'Ver detalle' : 'Pedir'}</button>
       </div>
@@ -1163,6 +1167,25 @@ function onChipClick(e, kind) {
   else selectColor(btn.dataset.color, btn.dataset.name);
 }
 
+/**
+ * Link "Ver catálogo" del detalle. Lleva al catálogo propio (el PDF armado en el admin):
+ * el de la pestaña abierta si el producto está ahí, si no el primero que lo tenga.
+ * Los PDF originales de Brasil (en portugués) solo se muestran en el modo Brasil.
+ */
+function catalogSourceHtml(p) {
+  const names = Object.keys(p.customCatalogs || {}).filter(name => customCatalogPdfs.has(name));
+  if (names.length && !brasilMode) {
+    const name = names.includes(state.catalog) ? state.catalog : (names.includes(p.catalog) ? p.catalog : names[0]);
+    const page = p.customCatalogPages?.[name];
+    const href = `${customCatalogPdfs.get(name)}${page ? `#page=${page}` : ''}`;
+    return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">Ver catálogo ${escapeHtml(catalogLabel(name))}${page ? `, página ${page}` : ''}</a>`;
+  }
+  const brasilPdf = /(^|\/)pdfs\/lupo-/.test(p.pdf || '');
+  if (!p.pdf || (brasilPdf && !brasilMode)) return '—';
+  const href = p.pdf.startsWith('http') ? p.pdf : `${p.pdf}${p.page ? `#page=${p.page}` : ''}`;
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">Ver catálogo${p.page ? `, página ${p.page}` : ''}</a>`;
+}
+
 function openModal(id) {
   const p = products.find(x => x.id === id);
   if (!p) return;
@@ -1181,7 +1204,7 @@ function openModal(id) {
   $('modalPrice').innerHTML = priceHtml(p);
   $('modalPrice').classList.toggle('muted', !isPublicMode() && !hasCatalogPrice(p));
   $('modalPrice').classList.toggle('locked', isPublicMode());
-  $('modalDesc').textContent = translateText(p.description || '');
+  $('modalDesc').textContent = p.description || '';
   fillCartForm(p);
   const colorNames = productColorNames(p);
   const priceRowLabel = brasilMode ? 'FOB USD' : 'Precio';
@@ -1191,8 +1214,8 @@ function openModal(id) {
     <tr><td>Categoría</td><td>${escapeHtml(translateText(p.category))}</td></tr>
     <tr><td>Talles</td><td>${escapeHtml(p.sizes || 'No detectado')}</td></tr>
     <tr><td>Colores</td><td>${colorNames.map(n => escapeHtml(n)).join(' · ') || 'No detectado'}</td></tr>
-    <tr><td>Tecnología</td><td>${(p.tech || []).map(t => escapeHtml(translateText(t))).join(' · ') || 'No detectado'}</td></tr>
-    <tr><td>Origen</td><td>${p.pdf ? `<a href="${p.pdf.startsWith('http') ? p.pdf : `${p.pdf}#page=${p.page}`}" target="_blank">Ver catálogo${p.page ? `, página ${p.page}` : ''}</a>` : '—'}</td></tr>`;
+    <tr><td>Tecnología</td><td>${(p.tech || []).map(t => escapeHtml(t)).join(' · ') || 'No detectado'}</td></tr>
+    <tr><td>Origen</td><td>${catalogSourceHtml(p)}</td></tr>`;
   syncModalPhotoEdit();
   $('modal').classList.add('open');
 }

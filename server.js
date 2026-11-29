@@ -26,7 +26,8 @@ const {
 } = require('./lib/db-postgres');
 const { buildXlsx } = require('./lib/xlsx');
 const { readPriceEntries, matchPriceEntries } = require('./lib/price-import');
-const { buildCatalogPdf } = require('./lib/catalog-pdf');
+const { buildCatalogPdf, PRODUCTS_PER_PAGE, FIRST_PRODUCT_PAGE } = require('./lib/catalog-pdf');
+const { translateProduct } = require('./lib/traducciones');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -59,7 +60,9 @@ function loadProducts() {
   const context = { window: {} };
   vm.createContext(context);
   vm.runInContext(code, context);
-  return Array.isArray(context.window.PRODUCTS) ? context.window.PRODUCTS : [];
+  const list = Array.isArray(context.window.PRODUCTS) ? context.window.PRODUCTS : [];
+  // Descripción, tecnología y categoría de los catálogos de Brasil vienen en portugués: se pasan al español.
+  return list.map(translateProduct);
 }
 
 const PRODUCTS = loadProducts();
@@ -1684,10 +1687,12 @@ app.get('/api/catalog', async (req, res) => {
         byId.set(id, item);
       }
       item.customCatalogs = { ...(item.customCatalogs || {}), [custom.name]: index };
+      // Página donde aparece en el PDF del catálogo (tapa + PRODUCTS_PER_PAGE por hoja).
+      item.customCatalogPages = { ...(item.customCatalogPages || {}), [custom.name]: FIRST_PRODUCT_PAGE + Math.floor(count / PRODUCTS_PER_PAGE) };
       count += 1;
     });
     if (count) {
-      summaries.push({ catalog: custom.name, cover: '', pdf: '', count, custom: true });
+      summaries.push({ catalog: custom.name, cover: '', pdf: `/api/catalogs/${encodeURIComponent(custom.id)}/pdf`, count, custom: true });
     }
   }
   sendGzipJson(req, res, {
@@ -2019,14 +2024,15 @@ function pdfFilename(name) {
   return `${base || 'catalogo'}.pdf`;
 }
 
-app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => {
-  const catalog = findCustomCatalog(req.params.id);
-  if (!catalog) return res.status(404).json({ error: 'Catálogo no encontrado.' });
+/**
+ * Arma y manda el PDF de un catálogo propio.
+ * priceFor(p) devuelve el precio a mostrar (o null); priceNote es la aclaración de la tapa.
+ */
+async function sendCustomCatalogPdf(req, res, catalog, { showPrices = false, priceFor = () => null, priceNote = '' } = {}) {
   const products = (catalog.productIds || []).map(id => PRODUCT_BY_ID.get(id)).filter(Boolean);
   if (!products.length) return res.status(400).json({ error: 'El catálogo no tiene productos. Elegí al menos uno.' });
-  const list = catalog.priceListId ? getListById(catalog.priceListId) : null;
   const items = products.map(p => {
-    const listPrice = list ? list.prices?.[p.id] : null;
+    const listPrice = showPrices ? priceFor(p) : null;
     return {
       code: p.code,
       name: translate(resolvedName(p)),
@@ -2049,8 +2055,8 @@ app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => 
       subtitle: catalog.subtitle || '',
       items,
       loadImage: pdfImageLoader(req),
-      showPrices: Boolean(list),
-      priceNote: list ? `Precios de la lista ${list.name}, sin IVA. Sujetos a cambios sin previo aviso.` : '',
+      showPrices,
+      priceNote: showPrices ? priceNote : '',
       infoLine: `${items.length} ${items.length === 1 ? 'artículo' : 'artículos'} · ${date.charAt(0).toUpperCase()}${date.slice(1)}`
     });
     const filename = pdfFilename(catalog.name);
@@ -2062,6 +2068,35 @@ app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => 
     console.error('No se pudo generar el PDF del catálogo:', err);
     res.status(500).json({ error: 'No se pudo generar el PDF. Probá de nuevo.' });
   }
+}
+
+app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => {
+  const catalog = findCustomCatalog(req.params.id);
+  if (!catalog) return res.status(404).json({ error: 'Catálogo no encontrado.' });
+  const list = catalog.priceListId ? getListById(catalog.priceListId) : null;
+  await sendCustomCatalogPdf(req, res, catalog, {
+    showPrices: Boolean(list),
+    priceFor: p => list?.prices?.[p.id] ?? null,
+    priceNote: list ? `Precios de la lista ${list.name}, sin IVA. Sujetos a cambios sin previo aviso.` : ''
+  });
+});
+
+// PDF de un catálogo propio para el catálogo web ("Origen: Ver catálogo" en el detalle de producto).
+// Solo los que se muestran como pestaña. Sin sesión va sin precios; con sesión, con los del cliente.
+app.get('/api/catalogs/:id/pdf', async (req, res) => {
+  const catalog = webCustomCatalogs().find(c => c.id === req.params.id);
+  if (!catalog) return res.status(404).json({ error: 'Catálogo no encontrado.' });
+  const user = getSessionUser(req);
+  const list = user ? getListById(user.priceListId) : null;
+  const discountPercent = user ? parseDiscountPercent(user.discountPercent) : 0;
+  await sendCustomCatalogPdf(req, res, catalog, {
+    showPrices: Boolean(list),
+    priceFor: p => {
+      const listPrice = Number.isFinite(list?.prices?.[p.id]) ? list.prices[p.id] : null;
+      return applyDiscount(listPrice, discountPercent).priceArs;
+    },
+    priceNote: list ? 'Precios sin IVA. Sujetos a cambios sin previo aviso.' : ''
+  });
 });
 
 app.patch('/api/admin/products/visibility', requireAdmin, async (req, res) => {
