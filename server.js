@@ -474,7 +474,8 @@ function isStaticAssetPath(urlPath) {
   return /^\/(assets|js|pdfs|orders)\//.test(urlPath)
     || urlPath === '/styles.css'
     || urlPath === '/app.js'
-    || urlPath === '/logo.svg';
+    || urlPath === '/logo.svg'
+    || urlPath === '/favicon.ico';
 }
 
 function sendGzipJson(req, res, payload) {
@@ -1306,6 +1307,11 @@ app.get('/app.js', (req, res) => {
 app.get('/logo.svg', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=604800');
   res.sendFile(path.join(ROOT, 'logo.svg'));
+});
+
+app.get('/favicon.ico', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=604800');
+  res.sendFile(path.join(ROOT, 'favicon.ico'));
 });
 
 app.get('/login', (req, res) => {
