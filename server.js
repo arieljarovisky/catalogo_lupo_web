@@ -1455,21 +1455,44 @@ app.get('/api/catalog', async (req, res) => {
   const discountPercent = user ? parseDiscountPercent(user.discountPercent) : 0;
   const userSeesStock = canSeeStock(user);
   const lupohubIndex = userSeesStock ? await loadLupohubIndex() : null;
+  const toItem = p => {
+    const listPrice = Number.isFinite(prices[p.id]) ? prices[p.id] : null;
+    const priced = applyDiscount(listPrice, discountPercent);
+    return catalogProduct(p, priced.priceArs, {
+      priceArsOriginal: priced.priceArsOriginal,
+      forArgentina: true,
+      includeStock: userSeesStock && productShowsStock(p),
+      stock: userSeesStock && productShowsStock(p) ? effectiveStock(p, lupohubIndex) : null
+    });
+  };
   const items = PRODUCTS
     .filter(p => isArgentinaProduct(p) && published.has(p.id))
-    .map(p => {
-      const listPrice = Number.isFinite(prices[p.id]) ? prices[p.id] : null;
-      const priced = applyDiscount(listPrice, discountPercent);
-      return catalogProduct(p, priced.priceArs, {
-        priceArsOriginal: priced.priceArsOriginal,
-        forArgentina: true,
-        includeStock: userSeesStock && productShowsStock(p),
-        stock: userSeesStock && productShowsStock(p) ? effectiveStock(p, lupohubIndex) : null
-      });
+    .map(toItem);
+  const summaries = catalogSummaries(items);
+  // Catálogos propios (armados en /admin → Catálogos PDF): cada uno es una pestaña más.
+  // Un producto puede estar en varios; se marca con customCatalogs y su posición en cada uno.
+  const byId = new Map(items.map(item => [item.id, item]));
+  for (const custom of webCustomCatalogs()) {
+    let count = 0;
+    custom.productIds.forEach((id, index) => {
+      const p = PRODUCT_BY_ID.get(id);
+      if (!p) return;
+      let item = byId.get(id);
+      if (!item) {
+        item = { ...toItem(p), catalog: custom.name };
+        items.push(item);
+        byId.set(id, item);
+      }
+      item.customCatalogs = { ...(item.customCatalogs || {}), [custom.name]: index };
+      count += 1;
     });
+    if (count) {
+      summaries.push({ catalog: custom.name, cover: '', pdf: '', count, custom: true });
+    }
+  }
   sendGzipJson(req, res, {
     products: items,
-    catalogs: catalogSummaries(items),
+    catalogs: summaries,
     labels: db.customLabels || [],
     priceListName: list ? list.name : null,
     discountPercent,
@@ -1662,9 +1685,21 @@ function customCatalogView(c) {
     productCount: (c.productIds || []).length,
     priceListId: list ? list.id : '',
     priceListName: list ? list.name : '',
+    showInWeb: c.showInWeb !== false,
     createdAt: c.createdAt || null,
     updatedAt: c.updatedAt || null
   };
+}
+
+/** Catálogos propios que se muestran como pestaña en el catálogo web (no pisan a los de siempre). */
+function webCustomCatalogs() {
+  const taken = new Set([...LOCAL_CATALOGS]);
+  return (db.customCatalogs || []).filter(c => {
+    if (c.showInWeb === false || !c.name || !(c.productIds || []).length) return false;
+    if (taken.has(c.name)) return false;
+    taken.add(c.name);
+    return true;
+  });
 }
 
 function findCustomCatalog(id) {
@@ -1682,6 +1717,7 @@ function applyCustomCatalogBody(target, body) {
     target.name = name;
   }
   if (body.subtitle !== undefined) target.subtitle = parseCatalogTitle(body.subtitle);
+  if (body.showInWeb !== undefined) target.showInWeb = Boolean(body.showInWeb);
   if (body.priceListId !== undefined) {
     const id = String(body.priceListId || '');
     if (id && !getListById(id)) return 'Lista de precios inválida.';
@@ -1697,7 +1733,7 @@ function applyCustomCatalogBody(target, body) {
 
 app.post('/api/admin/custom-catalogs', requireAdmin, async (req, res) => {
   const body = req.body || {};
-  const catalog = { id: uid(), name: '', subtitle: '', priceListId: '', productIds: [], createdAt: new Date().toISOString() };
+  const catalog = { id: uid(), name: '', subtitle: '', priceListId: '', productIds: [], showInWeb: true, createdAt: new Date().toISOString() };
   const error = applyCustomCatalogBody(catalog, { name: body.name ?? '', ...body });
   if (error) return res.status(400).json({ error });
   catalog.updatedAt = catalog.createdAt;

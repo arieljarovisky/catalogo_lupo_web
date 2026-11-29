@@ -252,6 +252,9 @@ function selectCatalog(catalogName) {
   syncState();
   render();
 }
+function inCustomCatalog(p, name) {
+  return Boolean(p.customCatalogs && Object.prototype.hasOwnProperty.call(p.customCatalogs, name));
+}
 function setActiveCatalog(catalogName) {
   document.querySelectorAll('#mainNav [data-catalog]').forEach(btn => {
     const key = btn.dataset.catalog || '';
@@ -262,7 +265,8 @@ function setActiveCatalog(catalogName) {
 function buildCatalogNav(catalogs) {
   const nav = $('mainNav');
   if (!nav) return;
-  const sorted = [...catalogs].sort((a, b) => {
+  const custom = catalogs.filter(c => c.custom);
+  const sorted = [...catalogs.filter(c => !c.custom)].sort((a, b) => {
     const al = LINGERIE_CATALOGS.has(a.catalog) ? 0 : 1;
     const bl = LINGERIE_CATALOGS.has(b.catalog) ? 0 : 1;
     if (al !== bl) return al - bl;
@@ -270,7 +274,7 @@ function buildCatalogNav(catalogs) {
   });
   nav.innerHTML = `<button type="button" data-catalog="" class="active">Todos</button>` +
     `<button type="button" data-catalog="${PROMOS_NAV}">Promociones</button>` +
-    sorted.map(c => `<button type="button" data-catalog="${escapeHtml(c.catalog)}">${escapeHtml(catalogLabel(c.catalog))}</button>`).join('');
+    [...sorted, ...custom].map(c => `<button type="button" data-catalog="${escapeHtml(c.catalog)}">${escapeHtml(catalogLabel(c.catalog))}</button>`).join('');
   nav.querySelectorAll('[data-catalog]').forEach(btn => {
     btn.addEventListener('click', () => selectCatalog(btn.dataset.catalog || ''));
   });
@@ -602,11 +606,12 @@ async function init() {
   buildCatalogNav(catalog.catalogs || []);
   fillBadgeFilter();
 
-  opt($('catalogFilter'), unique(products.map(p => p.catalog)).sort((a, b) => {
+  const customNames = (catalog.catalogs || []).filter(c => c.custom).map(c => c.catalog);
+  opt($('catalogFilter'), [...unique(products.map(p => p.catalog).filter(c => !customNames.includes(c))).sort((a, b) => {
     const al = LINGERIE_CATALOGS.has(a) ? 0 : 1;
     const bl = LINGERIE_CATALOGS.has(b) ? 0 : 1;
     return al !== bl ? al - bl : catalogLabel(a).localeCompare(catalogLabel(b), 'es');
-  }), 'Todos', catalogLabel);
+  }), ...customNames], 'Todos', catalogLabel);
   opt($('categoryFilter'), unique(products.map(p => p.category)), 'Todas');
   opt($('sizeFilter'), unique(products.map(p => p.sizes).flatMap(sizesFrom)), 'Todos', v => v);
   opt($('colorFilter'), unique(products.flatMap(p => (p.colors || []).map(colorLabel))), 'Todos', v => v);
@@ -865,7 +870,7 @@ function computeFiltered() {
     if (wantedCodes.length && !wantedCodes.some(c => matchesProductCode(c, p.code))) return false;
     if (state.promos) {
       if (!p.badge || !isPromoLabel(p.badge)) return false;
-    } else if (state.catalog && p.catalog !== state.catalog) return false;
+    } else if (state.catalog && p.catalog !== state.catalog && !inCustomCatalog(p, state.catalog)) return false;
     if (state.category && p.category !== state.category) return false;
     if (wantedSize && !(idx?.sizeKey || normalizeText(p.sizes)).includes(wantedSize)) return false;
     if (wantedColor && !(idx?.colorKeys || []).some(label => label.includes(wantedColor))) return false;
@@ -874,6 +879,12 @@ function computeFiltered() {
   }).sort((a, b) => {
     const chosen = compareBySort(a, b);
     if (chosen) return chosen;
+    // En un catálogo armado en el admin, el orden "recomendado" es el que se eligió ahí.
+    if (state.catalog && !state.promos && (inCustomCatalog(a, state.catalog) || inCustomCatalog(b, state.catalog))) {
+      const ai = inCustomCatalog(a, state.catalog) ? a.customCatalogs[state.catalog] : Number.POSITIVE_INFINITY;
+      const bi = inCustomCatalog(b, state.catalog) ? b.customCatalogs[state.catalog] : Number.POSITIVE_INFINITY;
+      if (ai !== bi) return ai - bi;
+    }
     const al = LINGERIE_CATALOGS.has(a.catalog) ? 0 : 1;
     const bl = LINGERIE_CATALOGS.has(b.catalog) ? 0 : 1;
     if (al !== bl) return al - bl;
