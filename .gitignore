@@ -6,3 +6,4 @@ tmp_pdf_text/
 .env.local
 .env*.local
 
+__pycache__/
