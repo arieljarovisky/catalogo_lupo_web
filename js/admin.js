@@ -192,7 +192,7 @@ function renderLabels() {
 function adminImage(p) {
   const src = String(p.image || '');
   if (!src || src.startsWith('http') || src.includes('?')) return src;
-  return `${src}?v=4`;
+  return `${src}?v=5`;
 }
 
 function pdfHref(p) {
@@ -322,14 +322,22 @@ function renderEditorColors(p) {
     wrap.innerHTML = '<p class="muted" style="margin:0;font-size:13px;">Sin colores cargados.</p>';
     return;
   }
-  wrap.innerHTML = colors.map(c => {
+  const availableCount = colors.filter(c => c.available !== false).length;
+  const toolbar = `<div class="editor-colors-toolbar">
+      <span class="muted" data-colors-count>${availableCount} de ${colors.length} colores disponibles</span>
+      <button type="button" class="btn btn-ghost" data-colors-all="1">Todos</button>
+      <button type="button" class="btn btn-ghost" data-colors-all="0">Ninguno</button>
+    </div>
+    <p class="muted editor-colors-help">Destildá los colores que no tenés: dejan de mostrarse en el catálogo. Se guarda solo.</p>`;
+  wrap.innerHTML = toolbar + colors.map(c => {
     const src = c.image || '';
     const img = src ? `<img src="${escapeHtml(src)}" alt="">` : '<span class="editor-color-empty">Sin foto</span>';
-    return `<article class="editor-color-card" data-color-code="${escapeHtml(c.code)}">
+    const available = c.available !== false;
+    return `<article class="editor-color-card${available ? '' : ' is-unavailable'}" data-color-code="${escapeHtml(c.code)}">
       <div class="editor-color-thumb">${img}</div>
       <div class="editor-color-info">
-        <strong>${escapeHtml(colorLabelAdmin(c))}</strong>
-        <span class="muted">${escapeHtml(c.code || '')}</span>
+        <label class="editor-color-available"><input type="checkbox" data-color-available="${escapeHtml(c.code)}" ${available ? 'checked' : ''}> <strong>${escapeHtml(colorLabelAdmin(c))}</strong></label>
+        <span class="muted">${escapeHtml(c.code || '')}${available ? '' : ' · no disponible'}</span>
         <div class="editor-color-actions">
           <label class="btn btn-ghost editor-color-upload">Foto<input type="file" accept="image/jpeg,image/png,image/webp" data-color-file="${escapeHtml(c.code)}" hidden></label>
           ${c.added
@@ -339,6 +347,40 @@ function renderEditorColors(p) {
       </div>
     </article>`;
   }).join('');
+}
+
+function readEditorHiddenColors() {
+  const wrap = $('editorColorPhotos');
+  if (!wrap) return null;
+  const boxes = [...wrap.querySelectorAll('input[data-color-available]')];
+  if (!boxes.length) return null;
+  return boxes.filter(b => !b.checked).map(b => b.dataset.colorAvailable);
+}
+
+async function saveEditorColorAvailability() {
+  if (!editingId) return;
+  const hiddenColors = readEditorHiddenColors();
+  if (!hiddenColors) return;
+  const total = document.querySelectorAll('#editorColorPhotos input[data-color-available]').length;
+  if (hiddenColors.length === total) return;
+  try {
+    const data = await api(`/api/admin/products/${editingId}`, { method: 'PATCH', body: { hiddenColors } });
+    const p = products.find(x => x.id === editingId);
+    if (p && data.product) p.colors = data.product.colors;
+    showFlash('Colores disponibles guardados.');
+  } catch (err) { showFlash(err.message, true); }
+}
+
+function syncEditorColorsCount() {
+  const wrap = $('editorColorPhotos');
+  if (!wrap) return;
+  const boxes = [...wrap.querySelectorAll('input[data-color-available]')];
+  boxes.forEach(b => {
+    const card = b.closest('.editor-color-card');
+    if (card) card.classList.toggle('is-unavailable', !b.checked);
+  });
+  const count = wrap.querySelector('[data-colors-count]');
+  if (count) count.textContent = `${boxes.filter(b => b.checked).length} de ${boxes.length} colores disponibles`;
 }
 
 function renderEditorStock(p) {
@@ -1003,6 +1045,11 @@ async function init() {
     } catch (err) { showFlash(err.message, true); }
   });
   $('editorColorPhotos')?.addEventListener('change', async e => {
+    if (e.target.closest('[data-color-available]')) {
+      syncEditorColorsCount();
+      await saveEditorColorAvailability();
+      return;
+    }
     const input = e.target.closest('[data-color-file]');
     if (!input || !editingId) return;
     const file = input.files?.[0];
@@ -1027,6 +1074,15 @@ async function init() {
     } catch (err) { showFlash(err.message, true); }
   });
   $('editorColorPhotos')?.addEventListener('click', async e => {
+    const allBtn = e.target.closest('[data-colors-all]');
+    if (allBtn) {
+      const on = allBtn.dataset.colorsAll === '1';
+      $('editorColorPhotos').querySelectorAll('input[data-color-available]').forEach(b => { b.checked = on; });
+      syncEditorColorsCount();
+      if (on) await saveEditorColorAvailability();
+      else showFlash('Ahora tildá los colores que tenés.');
+      return;
+    }
     const btn = e.target.closest('[data-color-restore]');
     const removeBtn = e.target.closest('[data-color-remove]');
     if (removeBtn && editingId) {
@@ -1083,6 +1139,14 @@ async function init() {
         badgeText: $('editorBadgeText').value,
         sortOrder: $('editorSortOrder')?.value.trim() === '' ? null : Number($('editorSortOrder').value)
       };
+      const hiddenColors = readEditorHiddenColors();
+      if (hiddenColors) {
+        const total = document.querySelectorAll('#editorColorPhotos input[data-color-available]').length;
+        if (hiddenColors.length && hiddenColors.length === total) {
+          return showFlash('Dejá al menos un color disponible.', true);
+        }
+        body.hiddenColors = hiddenColors;
+      }
       const fromBrasil = p && productOrigin(p) === 'brasil';
       if (fromBrasil) body.argentinaCatalog = $('editorArgentinaCatalog')?.value || '';
       const sellable = fromBrasil ? Boolean(body.argentinaCatalog) : Boolean(p?.inArgentina);

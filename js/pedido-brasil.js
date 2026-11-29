@@ -21,7 +21,7 @@
     if (!value) return '';
     if (/^(https?:|data:|blob:)/i.test(value)) return value;
     const path = value.startsWith('/') ? value : `/${value}`;
-    return path.includes('?') ? path : `${path}?v=4`;
+    return path.includes('?') ? path : `${path}?v=5`;
   }
   function normalizeCodeKey(code) {
     return String(code || '').trim().toUpperCase().replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
