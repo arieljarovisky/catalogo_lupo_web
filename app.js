@@ -70,10 +70,80 @@ function productColorNames(p) {
   return names;
 }
 function productDisplayName(p) {
-  const base = translateText(p?.name || '').trim() || p?.code || '';
-  const colors = productColorNames(p);
-  if (!colors.length) return base;
-  return `${base} · ${colors.join(', ')}`;
+  // Solo el nombre: los colores y talles se muestran como muestras debajo.
+  return translateText(p?.name || '').trim() || p?.code || '';
+}
+// Color aproximado por nombre, para los colores que no traen muestra (hex) en el catálogo.
+const COLOR_NAME_HEX = {
+  negro: '#111111', preto: '#111111', preta: '#111111', blanco: '#ffffff', branco: '#ffffff', branca: '#ffffff', balnco: '#ffffff',
+  'off white': '#f4f1e8', natural: '#efe6d2', crudo: '#efe6d2', nude: '#e3bfa3', piel: '#e3bfa3', beige: '#d9c3a0', areia: '#d8c4a0', arena: '#d8c4a0',
+  caqui: '#b9a36f', gris: '#9a9a9a', cinza: '#9a9a9a', 'gris mezcla': '#a8a8a8', 'gris melange': '#a8a8a8', 'cinza mescla': '#a8a8a8',
+  'gris plomo': '#5f6368', 'gris oscuro': '#4a4a4a', 'chumbo mescla': '#55585c', chumbo: '#4a4d50', plomo: '#5f6368', 'lunar grey': '#8d939a',
+  azul: '#1f4e9c', 'azul marino': '#1b2a4a', marino: '#1b2a4a', marinho: '#1b2a4a', celeste: '#8ec5ea', 'azul acero': '#4a6b8a',
+  'azul pastel': '#a9c6e8', 'azul nevoa': '#b7c7d6', 'azul niebla': '#b7c7d6', 'azul petroleo': '#1f4f5f', petroleo: '#1f4f5f', lagoon: '#3a9ca6',
+  verde: '#2e7d32', 'verde militar': '#4b5320', oliva: '#6b6b2a', cacto: '#5a7d4a', 'lima citrico': '#c6e03a', lima: '#c6e03a',
+  rojo: '#c62828', cereza: '#9b1b30', bordo: '#6d1a2b', vinho: '#6d1a2b', vino: '#6d1a2b', marsala: '#8a3a3a',
+  rosa: '#f2a7bb', rose: '#e8b4b8', 'rosa suave': '#f5cdd6', fucsia: '#d81b78', 'fucsia glam': '#d81b78', coral: '#f27a5e', mauve: '#b784a7', malva: '#b784a7',
+  violeta: '#7b3fa0', lila: '#b39ddb', chocolate: '#5a3a29', marron: '#6d4c35', capuchino: '#a07855', capuccino: '#a07855', capiccino: '#a07855', cappuccino: '#a07855',
+  ceramica: '#b86b4b', argila: '#b5735a', arcilla: '#b5735a', 'asa delta': '#c9b59a', amarillo: '#f2c94c', naranja: '#f08a24', dorado: '#c9a646', plateado: '#c0c0c0'
+};
+function colorKey(v) {
+  return normalizeText(v).replace(/\s+/g, ' ').trim();
+}
+function colorHexByName(name) {
+  const key = colorKey(name);
+  if (!key) return '';
+  if (COLOR_NAME_HEX[key]) return COLOR_NAME_HEX[key];
+  // "Azul Marino Oscuro" → prueba quitando palabras del final hasta encontrar un color conocido.
+  const words = key.split(' ');
+  for (let n = words.length - 1; n > 0; n--) {
+    const hit = COLOR_NAME_HEX[words.slice(0, n).join(' ')];
+    if (hit) return hit;
+  }
+  return '';
+}
+/** Fondo CSS de la muestra: el hex del catálogo, o el color por nombre (dos tonos si es "X y Z" / "X / Z"). */
+function colorSwatchBg(c) {
+  const hex = String(c?.hex || '');
+  if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const names = [colorLabel(c), c?.name || ''];
+  for (const name of names) {
+    const parts = String(name).split(/\s+(?:y|e|&)\s+|\s*\/\s*/i).map(x => x.trim()).filter(Boolean);
+    const hexes = parts.map(colorHexByName).filter(Boolean);
+    if (hexes.length >= 2) return `linear-gradient(135deg, ${hexes[0]} 50%, ${hexes[1]} 50%)`;
+    if (hexes.length === 1) return hexes[0];
+  }
+  return '';
+}
+function productSwatches(p) {
+  const seen = new Set();
+  const out = [];
+  for (const c of p?.colors || []) {
+    const label = colorLabel(c);
+    if (!label || label === 'Sin color') continue;
+    const key = normalizeText(label);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, bg: colorSwatchBg(c) });
+  }
+  return out;
+}
+const CARD_MAX_SWATCHES = 8;
+function cardVariantsHtml(p) {
+  const swatches = productSwatches(p);
+  const shown = swatches.slice(0, CARD_MAX_SWATCHES);
+  const extra = swatches.length - shown.length;
+  const colorsHtml = shown.length
+    ? `<div class="card-swatches" aria-label="Colores">${shown.map(s => s.bg
+      ? `<span class="swatch" title="${escapeHtml(s.label)}" style="background:${escapeHtml(s.bg)}"><span class="sr-only">${escapeHtml(s.label)}</span></span>`
+      : `<span class="swatch swatch-text" title="${escapeHtml(s.label)}">${escapeHtml(s.label.slice(0, 2))}</span>`
+    ).join('')}${extra > 0 ? `<span class="swatch-more">+${extra}</span>` : ''}</div>`
+    : '';
+  const sizes = String(p?.sizes || '').trim() ? sizesFrom(p.sizes) : [];
+  const sizesHtml = sizes.length
+    ? `<div class="card-sizes" aria-label="Talles">${sizes.map(s => `<span class="size-box">${escapeHtml(s)}</span>`).join('')}</div>`
+    : '';
+  return colorsHtml || sizesHtml ? `<div class="card-variants">${colorsHtml}${sizesHtml}</div>` : '';
 }
 function productImage(p) {
   return assetUrl(p && p.image);
@@ -969,6 +1039,7 @@ function card(p) {
     <div class="thumb" data-open="${p.id}"><img loading="lazy" decoding="async" src="${productImage(p)}" alt="${escapeHtml(title)}"><span class="badge">${escapeHtml(p.code)}</span>${offerTagHtml(p)}</div>
     <div class="info">
       <h4>${escapeHtml(title)}</h4>
+      ${cardVariantsHtml(p)}
       <div class="price ${isPublicMode() ? 'locked' : priced ? '' : 'muted'}">${priceHtml(p)}</div>
       ${stockHtml}
       <div class="meta"><span class="pill">${escapeHtml(catalogLabel(p.catalog))}</span><span class="pill">${escapeHtml(idx?.categoryLabel || translateText(p.category))}</span></div>
@@ -999,8 +1070,8 @@ function fillCartForm(p) {
       const dup = nameCounts[normalizeText(base)] > 1;
       const label = escapeHtml(dup ? `${base} · ${c.code}` : base);
       const src = colorMainPhoto(c) || '';
-      const hex = /^#[0-9a-f]{6}$/i.test(String(c.hex || '')) ? c.hex : '';
-      const dot = hex ? `<i class="chip-dot" style="background:${hex}"></i>` : '';
+      const bg = colorSwatchBg(c);
+      const dot = bg ? `<i class="chip-dot" style="background:${escapeHtml(bg)}"></i>` : '';
       return `<button type="button" class="choice-chip" data-color="${escapeHtml(c.code)}" data-name="${escapeHtml(translateText(c.name))}" data-image="${escapeHtml(src)}">${dot}<span>${label}</span></button>`;
     }),
     `<button type="button" class="choice-chip" data-color="${escapeHtml(SURTIDO_COLOR)}" data-name="Surtido" data-image=""><span>Surtido</span></button>`
@@ -1206,14 +1277,13 @@ function openModal(id) {
   $('modalPrice').classList.toggle('locked', isPublicMode());
   $('modalDesc').textContent = p.description || '';
   fillCartForm(p);
-  const colorNames = productColorNames(p);
   const priceRowLabel = brasilMode ? 'FOB USD' : 'Precio';
   $('modalMeta').innerHTML = `
     ${isPublicMode() ? '' : `<tr><td>${priceRowLabel}</td><td>${priceHtml(p)}</td></tr>`}
     <tr><td>Catálogo</td><td>${escapeHtml(catalogLabel(p.catalog))}</td></tr>
     <tr><td>Categoría</td><td>${escapeHtml(translateText(p.category))}</td></tr>
-    <tr><td>Talles</td><td>${escapeHtml(p.sizes || 'No detectado')}</td></tr>
-    <tr><td>Colores</td><td>${colorNames.map(n => escapeHtml(n)).join(' · ') || 'No detectado'}</td></tr>
+    <tr><td>Talles</td><td>${sizesFrom(p.sizes).length && String(p.sizes || '').trim() ? `<div class="card-sizes">${sizesFrom(p.sizes).map(s => `<span class="size-box">${escapeHtml(s)}</span>`).join('')}</div>` : 'No detectado'}</td></tr>
+    <tr><td>Colores</td><td>${productSwatches(p).length ? `<div class="modal-swatches">${productSwatches(p).map(s => `<span class="modal-swatch">${s.bg ? `<i class="swatch" style="background:${escapeHtml(s.bg)}"></i>` : ''}${escapeHtml(s.label)}</span>`).join('')}</div>` : 'No detectado'}</td></tr>
     <tr><td>Tecnología</td><td>${(p.tech || []).map(t => escapeHtml(t)).join(' · ') || 'No detectado'}</td></tr>
     <tr><td>Origen</td><td>${catalogSourceHtml(p)}</td></tr>`;
   syncModalPhotoEdit();
