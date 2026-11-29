@@ -713,5 +713,39 @@
     "lupo-pijamas-verano-28235-001-24",
     "lupo-pijamas-verano-20235-001-25"
   ],
-  "sessionSecret": "4f3056a89766b6206df8581b16cd3b3bcba290dd56f41340"
+  "sessionSecret": "4f3056a89766b6206df8581b16cd3b3bcba290dd56f41340",
+  "customCatalogs": [
+    {
+      "id": "36295f09ae13fc15",
+      "name": "Deportivo 2027",
+      "subtitle": "",
+      "priceListId": "lista-interior",
+      "productIds": [
+        "lupo-sport-varejo-pv27-70050-003-229",
+        "lupo-sport-varejo-pv27-71053-001-103",
+        "lupo-sport-varejo-pv27-77353-002-193",
+        "lupo-sport-varejo-pv27-77076-004-138",
+        "lupo-sport-varejo-pv27-76307-003-118",
+        "lupo-sport-varejo-pv27-73631-001-135",
+        "lupo-sport-varejo-pv27-71926-001-27",
+        "lupo-sport-varejo-pv27-71914-001-16",
+        "lupo-sport-varejo-pv27-71911-001-13",
+        "lupo-sport-varejo-pv27-71851-001-42",
+        "lupo-sport-varejo-pv27-71716-002-109",
+        "lupo-sport-varejo-pv27-71502-003-91",
+        "lupo-sport-varejo-pv27-71403-003-36",
+        "lupo-sport-varejo-pv27-71401-001-20",
+        "lupo-sport-varejo-pv27-71392-001-93",
+        "lupo-sport-varejo-pv27-71382-002-49",
+        "lupo-sport-varejo-pv27-71376-001-80",
+        "lupo-sport-varejo-pv27-71348-001-56",
+        "lupo-sport-varejo-pv27-71311-001-71",
+        "lupo-sport-varejo-pv27-71144-001-52",
+        "lupo-sport-varejo-pv27-70712-001-186",
+        "lupo-sport-varejo-pv27-70000-001-177"
+      ],
+      "createdAt": "2026-11-29T01:40:14.791Z",
+      "updatedAt": "2026-11-29T01:40:14.791Z"
+    }
+  ]
 }
