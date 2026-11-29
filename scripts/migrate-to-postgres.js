@@ -28,7 +28,7 @@ async function main() {
     source = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'db.json'), 'utf8'));
     from = 'db.json local';
   }
-  await savePgDb(source);
+  await savePgDb(source, { withUsers: true });
   const check = await fetchPgDb();
   const prices = check.priceLists.reduce((n, l) => n + Object.keys(l.prices).length, 0);
   console.log(`Migrado desde ${from}: ${check.users.length} usuarios, ${check.priceLists.length} listas, ${prices} precios, ${Object.keys(check.productMeta).length} productos con ajustes.`);
