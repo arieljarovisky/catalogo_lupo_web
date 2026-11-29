@@ -32,6 +32,9 @@
     { "source": "/brasil", "destination": "/api" },
     { "source": "/admin", "destination": "/api" },
     { "source": "/login", "destination": "/api" },
+    { "source": "/producto/:slug", "destination": "/api" },
+    { "source": "/sitemap.xml", "destination": "/api" },
+    { "source": "/robots.txt", "destination": "/api" },
     { "source": "/", "destination": "/api" }
   ],
   "functions": {

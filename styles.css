@@ -2309,3 +2309,10 @@ button, input, select, textarea { font-family: var(--font); }
 .modal-swatches { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .modal-swatch { display: inline-flex; align-items: center; gap: 6px; }
 .modal-swatch .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .18); display: inline-block; }
+
+/* Ficha armada en el servidor para /producto/... (se ve mientras carga el catálogo y la lee Google). */
+.seo-product { grid-column: 1 / -1; max-width: 640px; padding: 8px 0 24px; }
+.seo-product h1 { font-size: 24px; margin: 0 0 4px; }
+.seo-product-code { color: #666; margin: 0 0 12px; }
+.seo-product img { display: block; width: 100%; max-width: 480px; height: auto; border-radius: 8px; margin-bottom: 12px; }
+.seo-product ul { padding-left: 18px; margin: 8px 0; }
