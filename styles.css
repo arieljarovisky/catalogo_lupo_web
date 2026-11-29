@@ -2233,3 +2233,5 @@ button, input, select, textarea { font-family: var(--font); }
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15);
 }
 .choice-chip.active .chip-dot { box-shadow: 0 0 0 1.5px #fff; }
+.btn.btn-danger { color: #b42318; border-color: #f1c4c0; }
+.btn.btn-danger:hover { background: #fdf1f0; border-color: #b42318; }

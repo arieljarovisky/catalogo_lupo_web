@@ -657,6 +657,7 @@ function renderCustomCatalogs() {
           <button class="btn btn-ghost" type="button" data-edit-custom="${escapeHtml(c.id)}">Editar productos</button>
           ${c.productCount ? `<a class="btn btn-black" href="${escapeHtml(customCatalogPdfHref(c))}" target="_blank" rel="noopener">Ver PDF</a>
           <a class="btn btn-ghost" href="${escapeHtml(customCatalogPdfHref(c, true))}">Descargar</a>` : '<span class="muted" style="align-self:center;">Sin productos</span>'}
+          <button class="btn btn-ghost btn-danger" type="button" data-delete-custom="${escapeHtml(c.id)}">Eliminar</button>
         </div>
       </td>
     </tr>`).join('');
@@ -784,7 +785,23 @@ async function saveBuilder() {
 
 function bindCatalogBuilder() {
   $('newCustomCatalogBtn')?.addEventListener('click', () => openBuilder(null));
-  $('customCatalogRows')?.addEventListener('click', e => {
+  $('customCatalogRows')?.addEventListener('click', async e => {
+    const del = e.target.closest('[data-delete-custom]');
+    if (del) {
+      const catalog = customCatalogs.find(c => c.id === del.dataset.deleteCustom);
+      if (!catalog) return;
+      if (!window.confirm(`¿Eliminar el catálogo "${catalog.name}"? Deja de verse en la web y no se puede deshacer. Los productos no se tocan.`)) return;
+      del.disabled = true;
+      try {
+        await api(`/api/admin/custom-catalogs/${encodeURIComponent(catalog.id)}`, { method: 'DELETE' });
+        await refreshCustomCatalogs();
+        showFlash(`Catálogo "${catalog.name}" eliminado.`);
+      } catch (err) {
+        del.disabled = false;
+        showFlash(err.message, true);
+      }
+      return;
+    }
     const btn = e.target.closest('[data-edit-custom]');
     if (!btn) return;
     const catalog = customCatalogs.find(c => c.id === btn.dataset.editCustom);
@@ -913,12 +930,12 @@ function bindCatalogBuilder() {
   });
   $('deleteBuilderCatalog').addEventListener('click', async () => {
     if (!builderId) return;
-    if (!window.confirm('¿Borrar este catálogo? Los productos no se tocan.')) return;
+    if (!window.confirm('¿Eliminar este catálogo? Deja de verse en la web y no se puede deshacer. Los productos no se tocan.')) return;
     try {
       await api(`/api/admin/custom-catalogs/${encodeURIComponent(builderId)}`, { method: 'DELETE' });
       closeBuilder();
       await refreshCustomCatalogs();
-      showFlash('Catálogo borrado.');
+      showFlash('Catálogo eliminado.');
     } catch (err) { showFlash(err.message, true); }
   });
 }
