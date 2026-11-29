@@ -1427,11 +1427,19 @@ app.post('/api/bot/wholesale-user', async (req, res) => {
 });
 
 app.get('/api/admin/settings', requireAdmin, async (req, res) => {
+  let key = '';
+  let botKeyError = '';
+  try {
+    key = await botKey();
+  } catch (err) {
+    botKeyError = `No se pudo generar la clave del bot: ${err.message}`;
+  }
   res.json({
     whatsappNumber: db.settings?.whatsappNumber || '',
     botListAmba: botListFor('amba')?.id || '',
     botListInterior: botListFor('interior')?.id || '',
-    botKey: await botKey(),
+    botKey: key,
+    botKeyError,
     botKeyFromEnv: Boolean(String(process.env.BOT_API_KEY || '').trim())
   });
 });

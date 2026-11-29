@@ -1511,16 +1511,21 @@ async function init() {
   });
 
   try {
-    const [settings, lists] = await Promise.all([api('/api/admin/settings'), api('/api/admin/lists')]);
+    const [settingsRes, listsRes] = await Promise.allSettled([api('/api/admin/settings'), api('/api/admin/lists')]);
+    const settings = settingsRes.status === 'fulfilled' ? settingsRes.value : {};
+    const lists = listsRes.status === 'fulfilled' ? (listsRes.value.lists || []) : [];
     $('whatsappNumber').value = settings.whatsappNumber || '';
     for (const id of ['botListAmba', 'botListInterior']) {
       const sel = $(id);
       sel.innerHTML = '<option value="">— Elegí una lista —</option>' +
-        lists.lists.map(l => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
+        lists.map(l => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
       sel.value = settings[id] || '';
     }
     $('botKey').value = settings.botKey || '';
     if (settings.botKeyFromEnv) $('botKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable BOT_API_KEY de Vercel.)');
+    const problem = settingsRes.status === 'rejected' ? settingsRes.reason : listsRes.status === 'rejected' ? listsRes.reason : null;
+    if (settings.botKeyError) showFlash(settings.botKeyError, true);
+    else if (problem) showFlash(`No se pudo cargar la configuración del bot: ${problem.message}`, true);
   } catch {}
   $('copyBotKey').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('botKey').value); showFlash('Clave copiada.'); }
