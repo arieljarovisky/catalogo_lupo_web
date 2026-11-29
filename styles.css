@@ -2253,6 +2253,14 @@ button, input, select, textarea { font-family: var(--font); }
 .import-result td, .import-result th { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); }
 @media (max-width: 760px) { .import-grid { grid-template-columns: 1fr; } }
 
+/* Galería del detalle: miniaturas de las fotos del color elegido */
+.modal-img { position: relative; }
+.modal-thumbs { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; z-index: 2; }
+.modal-thumbs[hidden] { display: none; }
+.modal-thumb { width: 56px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 8px; background: #fff; cursor: pointer; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.modal-thumb img { width: 100%; height: 100%; object-fit: contain; padding: 0 !important; mix-blend-mode: normal !important; max-height: none !important; }
+.modal-thumb.active { border-color: #111; }
+@media (max-width: 640px) { .modal-thumb { width: 44px; height: 44px; } }
 /* Tarjeta: colores y talles en cuadraditos debajo del nombre */
 .card-variants { display: flex; flex-direction: column; gap: 6px; }
 .card-swatches, .card-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }

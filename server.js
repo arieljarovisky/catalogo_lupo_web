@@ -741,6 +741,8 @@ function allResolvedColors(p) {
       sourceName: c.sourceName || '',
       hex: c.hex || '',
       image: custom || c.image || '',
+      // Varias fotos del mismo color (galería de la tienda). Si se subió una foto a mano, va sola.
+      images: custom ? [custom] : (Array.isArray(c.images) && c.images.length ? c.images : []),
       originalImage: c.image || '',
       hasCustomImage: Boolean(custom),
       added: false
@@ -752,6 +754,7 @@ function allResolvedColors(p) {
     sourceName: c.name,
     hex: COLOR_INFO.get(String(c.code))?.hex || '',
     image: overrides[c.code] || '',
+    images: overrides[c.code] ? [overrides[c.code]] : [],
     originalImage: '',
     hasCustomImage: Boolean(overrides[c.code]),
     added: true
@@ -1001,7 +1004,8 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
     page: p.page,
     image: resolvedImage(p),
     hasCustomImage: Boolean(meta.image),
-    colors: resolvedColors(p).map(({ code, name, hex, image, hasCustomImage }) => ({ code, name, hex, image, hasCustomImage })),
+    images: !meta.image && Array.isArray(p.images) ? p.images : [],
+    colors: resolvedColors(p).map(({ code, name, hex, image, images, hasCustomImage }) => ({ code, name, hex, image, images, hasCustomImage })),
     sizes: p.sizes || '',
     // null = no se informa stock (sin sesión, cliente sin permiso o producto oculto).
     stock: !includeStock

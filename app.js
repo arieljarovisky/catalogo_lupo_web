@@ -153,7 +153,7 @@ function assetUrl(src) {
   if (!value) return '';
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
   const path = value.startsWith('/') ? value : `/${value}`;
-  return path.includes('?') ? path : `${path}?v=9`;
+  return path.includes('?') ? path : `${path}?v=11`;
 }
 function colorPhoto(c) {
   return assetUrl(c && c.image);
@@ -168,6 +168,39 @@ function colorMainPhoto(c) {
   // muestras, no fotos del producto: en el modal se queda la foto principal.
   if (/\/colors\/lupo-/i.test(img)) return '';
   return colorPhoto(c);
+}
+/** Fotos del color para la galería del detalle (la principal primero). */
+function colorGallery(c) {
+  const main = colorMainPhoto(c);
+  if (!main) return [];
+  const extra = !c.hasCustomImage && Array.isArray(c.images) ? c.images.map(assetUrl).filter(Boolean) : [];
+  return [main, ...extra.filter(src => src !== main)];
+}
+/** Fotos del producto sin color elegido: si la principal es la de un color, también sus otras fotos. */
+function productGallery(p) {
+  const main = productImage(p);
+  const owner = (p.colors || []).find(c => colorMainPhoto(c) === main);
+  const own = !p.hasCustomImage && Array.isArray(p.images) ? p.images.map(assetUrl).filter(Boolean) : [];
+  const rest = (owner ? colorGallery(owner) : own).filter(src => src !== main);
+  return [main, ...rest];
+}
+/** Muestra la foto grande del detalle y, si hay más de una, las miniaturas para elegir. */
+function setModalGallery(list) {
+  const photos = (list || []).filter(Boolean);
+  const img = $('modalImage');
+  if (img && photos[0]) img.src = photos[0];
+  const box = $('modalThumbs');
+  if (!box) return;
+  box.hidden = photos.length < 2;
+  box.innerHTML = photos.length < 2 ? '' : photos.map((src, i) =>
+    `<button type="button" class="modal-thumb${i === 0 ? ' active' : ''}" data-src="${escapeHtml(src)}" aria-label="Foto ${i + 1}"><img src="${escapeHtml(src)}" alt="" loading="lazy"></button>`
+  ).join('');
+}
+function onModalThumbClick(e) {
+  const btn = e.target.closest('.modal-thumb');
+  if (!btn) return;
+  $('modalImage').src = btn.dataset.src;
+  $('modalThumbs').querySelectorAll('.modal-thumb').forEach(b => b.classList.toggle('active', b === btn));
 }
 function isPublicMode() {
   return !currentUser;
@@ -255,10 +288,12 @@ function applyProductUpdate(updated) {
     image: updated.image || prev.image,
     name: updated.name || prev.name,
     hasCustomImage: Boolean(updated.hasCustomImage),
+    images: updated.images || prev.images,
     colors: (updated.colors || prev.colors || []).map(c => ({
       code: c.code,
       name: c.name,
       image: c.image,
+      images: c.images,
       hasCustomImage: Boolean(c.hasCustomImage)
     })),
     badge: updated.badge != null ? updated.badge : prev.badge,
@@ -271,7 +306,7 @@ function applyProductUpdate(updated) {
     modalProduct = products[idx];
     const code = selectedColorCode();
     const color = code ? modalProduct.colors.find(c => String(c.code) === code) : null;
-    $('modalImage').src = colorMainPhoto(color) || productImage(modalProduct);
+    setModalGallery(colorGallery(color).length ? colorGallery(color) : [productImage(modalProduct)]);
     $('cartColorChips').querySelectorAll('.choice-chip').forEach(btn => {
       if (btn.dataset.color === SURTIDO_COLOR) return;
       const match = modalProduct.colors.find(c => String(c.code) === btn.dataset.color);
@@ -738,6 +773,7 @@ async function init() {
   $('addToCartForm').addEventListener('submit', onAddToCart);
   $('cartSizeChips').addEventListener('click', e => onChipClick(e, 'size'));
   $('cartColorChips').addEventListener('click', e => onChipClick(e, 'color'));
+  $('modalThumbs').addEventListener('click', onModalThumbClick);
   $('modalChangePhotoBtn')?.addEventListener('click', () => $('modalPhotoFile')?.click());
   $('modalPhotoFile')?.addEventListener('change', async () => {
     const file = $('modalPhotoFile').files[0];
@@ -1220,12 +1256,12 @@ function selectColor(code, name) {
   });
   if (modalProduct && $('modalImage')) {
     if (code === SURTIDO_COLOR || !code) {
-      $('modalImage').src = productImage(modalProduct);
+      setModalGallery(productGallery(modalProduct));
     } else {
       const fromProduct = (modalProduct.colors || []).find(c => String(c.code) === String(code));
       const chip = [...$('cartColorChips').querySelectorAll('.choice-chip')].find(btn => btn.classList.contains('active'));
-      const src = colorMainPhoto(fromProduct) || (chip && chip.dataset.image) || productImage(modalProduct);
-      $('modalImage').src = src;
+      const gallery = colorGallery(fromProduct);
+      setModalGallery(gallery.length ? gallery : [(chip && chip.dataset.image) || productImage(modalProduct)]);
     }
   }
   syncModalPhotoEdit();
@@ -1261,7 +1297,7 @@ function openModal(id) {
   const p = products.find(x => x.id === id);
   if (!p) return;
   modalProduct = p;
-  $('modalImage').src = productImage(p);
+  setModalGallery(productGallery(p));
   const offer = $('modalOffer');
   const text = badgeLabel(p.badge, p.badgeText);
   if (offer) {
