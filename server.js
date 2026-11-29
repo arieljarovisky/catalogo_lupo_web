@@ -125,6 +125,9 @@ function isArgentinaProduct(p) {
   return Boolean(argentinaCatalogOf(p));
 }
 
+// Artículos agregados después del alta inicial: se publican solos la primera vez (ver normalizeDb).
+const AUTO_PUBLISH_IDS = PRODUCTS.filter(p => p.autoPublish).map(p => p.id);
+
 function defaultPublishedIds() {
   return PRODUCTS.filter(isLocalProduct).map(p => p.id);
 }
@@ -312,6 +315,16 @@ function normalizeDb(parsed) {
       productIds: (Array.isArray(c.productIds) ? c.productIds : []).filter(id => validIds.has(id))
     }));
   if (!data.publishedIds.length) data.publishedIds = defaultPublishedIds();
+  // Artículos nuevos de los catálogos propios: se publican solos una vez. Si después se ocultan
+  // en el admin, quedan ocultos (seededProductIds se guarda junto con publishedIds).
+  data.seededProductIds = Array.isArray(data.seededProductIds) ? data.seededProductIds.filter(id => validIds.has(id)) : [];
+  const seeded = new Set(data.seededProductIds);
+  const toPublish = AUTO_PUBLISH_IDS.filter(id => validIds.has(id) && !seeded.has(id));
+  if (toPublish.length) {
+    const published = new Set([...data.publishedIds, ...toPublish]);
+    data.publishedIds = PRODUCTS.map(p => p.id).filter(id => published.has(id));
+    data.seededProductIds.push(...toPublish);
+  }
   for (const list of data.priceLists) {
     if (!list.prices || typeof list.prices !== 'object') list.prices = {};
     for (const id of Object.keys(list.prices)) {
@@ -406,6 +419,9 @@ async function loadDb() {
  */
 async function saveDb(data, changes) {
   db = data;
+  if (changes?.kv?.includes('publishedIds') && !changes.kv.includes('seededProductIds')) {
+    changes = { ...changes, kv: [...changes.kv, 'seededProductIds'] };
+  }
   try {
     if (USE_PG) {
       if (!changes) throw new Error('saveDb sin cambios indicados: no se guarda la base completa en Postgres.');
