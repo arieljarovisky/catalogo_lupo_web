@@ -1362,11 +1362,10 @@ app.get('/api/me', (req, res) => {
     });
   }
   req.user = user;
-  const list = getListById(req.user.priceListId);
   res.json({
     user: publicUser(req.user),
     pricesVisible: true,
-    priceListName: list ? list.name : null,
+    priceListName: null, // el nombre de la lista no se muestra al cliente
     discountPercent: parseDiscountPercent(req.user.discountPercent),
     whatsappNumber: normalizeWhatsapp(db.settings?.whatsappNumber)
   });
@@ -1721,7 +1720,7 @@ app.get('/api/catalog', async (req, res) => {
     products: items,
     catalogs: summaries,
     labels: db.customLabels || [],
-    priceListName: list ? list.name : null,
+    priceListName: null, // el nombre de la lista no se muestra al cliente
     discountPercent,
     pricesVisible: Boolean(user),
     stockVisible: userSeesStock
@@ -2099,7 +2098,7 @@ app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => 
   await sendCustomCatalogPdf(req, res, catalog, {
     showPrices: Boolean(list),
     priceFor: p => list?.prices?.[p.id] ?? null,
-    priceNote: list ? `Precios de la lista ${list.name}, sin IVA. Sujetos a cambios sin previo aviso.` : ''
+    priceNote: list ? 'Precios sin IVA. Sujetos a cambios sin previo aviso.' : ''
   });
 });
 
