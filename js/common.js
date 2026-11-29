@@ -2,7 +2,7 @@ window.LupoCommon = (() => {
   const TRANSLATIONS = [
     ['LANÇAMENTO', 'Novedad'], ['Lançamento', 'Novedad'], ['Lançamentos', 'Novedades'],
     ['Lupo Cuecas', 'Lupo Ropa Interior Masculina'], ['Lupo Meias', 'Lupo Medias'], ['Meia-Calça', 'Pantimedias'], ['Meia-calça', 'Pantimedia'],
-    ['FEMININOS', 'FEMENINOS'], ['FEMININO', 'FEMENINO'], ['FEMININA', 'FEMENINA'], ['MASCULINOS', 'MASCULINOS'], ['MASCULINO', 'MASCULINO'],
+    ['FEMININOS', 'FEMENINOS'], ['FEMININAS', 'FEMENINAS'], ['FEMININO', 'FEMENINO'], ['FEMININA', 'FEMENINA'], ['MASCULINOS', 'MASCULINOS'], ['MASCULINO', 'MASCULINO'],
     ['LINGERIE', 'LENCERÍA'], ['CONFORTO', 'CONFORT'], ['SEM COSTURA', 'SIN COSTURAS'], ['COM COSTURA', 'CON COSTURA'],
     ['TOPS FEMININOS', 'TOPS FEMENINOS'], ['BOT TOMS FEMININO', 'PRENDAS INFERIORES FEMENINAS'], ['BOTTOMS FEMININO', 'PRENDAS INFERIORES FEMENINAS'],
     ['BOXERS SEAMLESS', 'BÓXERS SIN COSTURAS'], ['BOXES SEAMLESS', 'BÓXERS SIN COSTURAS'], ['CUECAS', 'ROPA INTERIOR MASCULINA'], ['CUECA', 'BÓXER'],
@@ -29,16 +29,20 @@ window.LupoCommon = (() => {
   function escapeRegExp(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
-  const TRANSLATION_RULES = TRANSLATIONS.map(([from, to]) => ({
-    re: new RegExp(escapeRegExp(from), 'gi'),
-    to
-  }));
+  // Solo palabras enteras: si no, "apretar" se volvía "aNegror" (por "Preta") y "detalles" "deTallas".
+  // Las reglas que no cambian nada se saltean para no pasar a minúsculas/mayúsculas un texto que ya está bien.
+  const TRANSLATION_RULES = TRANSLATIONS
+    .filter(([from, to]) => from.toLowerCase() !== to.toLowerCase())
+    .map(([from, to]) => ({
+      re: new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(from)}(?![\\p{L}\\p{N}])`, 'giu'),
+      to
+    }));
   function translateText(value) {
     let text = (value || '').toString();
     if (!text) return text;
     for (const rule of TRANSLATION_RULES) {
       rule.re.lastIndex = 0;
-      text = text.replace(rule.re, rule.to);
+      text = text.replace(rule.re, (m, pre) => pre + rule.to);
     }
     return text;
   }
