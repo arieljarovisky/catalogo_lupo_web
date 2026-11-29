@@ -63,6 +63,28 @@ function loadProducts() {
 
 const PRODUCTS = loadProducts();
 const PRODUCT_BY_ID = new Map(PRODUCTS.map(p => [p.id, p]));
+// Nombre y muestra de cada código de color, tomados de todos los catálogos (el más usado gana).
+// Sirve para colores que un artículo no trae en su PDF pero sí vienen en una cotización.
+const COLOR_INFO = (() => {
+  const counts = new Map();
+  for (const p of PRODUCTS) {
+    for (const c of p.colors || []) {
+      const code = String(c.code || '').trim();
+      if (!/^\d{4}$/.test(code) || !c.name) continue;
+      const key = `${code}|${c.name}|${c.hex || ''}`;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+  }
+  const out = new Map();
+  const best = new Map();
+  for (const [key, n] of counts) {
+    const [code, name, hex] = key.split('|');
+    if ((best.get(code) || 0) >= n) continue;
+    best.set(code, n);
+    out.set(code, { name, hex });
+  }
+  return out;
+})();
 const LOCAL_CATALOGS = new Set([
   'Boxers y Slips 2026',
   'Lencería 2026',
@@ -574,8 +596,8 @@ function setMeta(id, patch) {
   if (!product || isLocalProduct(product) || !LOCAL_CATALOGS.has(current.argentinaCatalog)) {
     delete current.argentinaCatalog;
   }
-  const keepsArgentinaColors = product && (isLocalProduct(product) || LOCAL_CATALOGS.has(current.argentinaCatalog));
-  if (!keepsArgentinaColors || !Array.isArray(current.extraColors)) {
+  // Colores agregados a mano (o importados de una cotización): valen para cualquier producto.
+  if (!product || !Array.isArray(current.extraColors)) {
     delete current.extraColors;
   } else {
     const cleanedColors = sanitizeExtraColors(current.extraColors, product);
@@ -703,10 +725,10 @@ function allResolvedColors(p) {
       added: false
     };
   });
-  if (!isArgentinaProduct(p)) return base;
   const extras = (Array.isArray(meta.extraColors) ? meta.extraColors : []).map(c => ({
     code: c.code,
     name: c.name,
+    hex: COLOR_INFO.get(String(c.code))?.hex || '',
     image: overrides[c.code] || '',
     originalImage: '',
     hasCustomImage: Boolean(overrides[c.code]),
@@ -1957,6 +1979,49 @@ app.patch('/api/admin/products/visibility', requireAdmin, async (req, res) => {
   db.publishedIds = PRODUCTS.map(p => p.id).filter(id => current.has(id));
   await saveDb(db, { kv: ['publishedIds'] });
   res.json({ publishedCount: db.publishedIds.length });
+});
+
+/**
+ * Colores disponibles desde una cotización: para cada artículo se dejan tildados solo los
+ * colores de la lista. Los que el artículo no trae en su PDF se agregan (con el nombre que
+ * tiene ese código en otros artículos).
+ * body: { items: [{ id, colors: ['2498', '5920', ...] }] }
+ */
+app.post('/api/admin/products/available-colors', requireAdmin, async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 500) : null;
+  if (!items) return res.status(400).json({ error: 'Lista inválida' });
+  const updated = [];
+  const added = [];
+  for (const item of items) {
+    const p = PRODUCT_BY_ID.get(String(item?.id || ''));
+    if (!p) continue;
+    const wanted = [...new Set((Array.isArray(item.colors) ? item.colors : [])
+      .map(c => String(c || '').trim())
+      .filter(c => /^[A-Za-z0-9_-]{1,16}$/.test(c)))];
+    if (!wanted.length) continue;
+    const known = new Set(resolvedColors(p, { includeHidden: true }).map(c => String(c.code)));
+    const missing = wanted.filter(c => !known.has(c));
+    if (missing.length) {
+      const extraColors = [
+        ...(getMeta(p.id).extraColors || []),
+        ...missing.map(code => ({ code, name: COLOR_INFO.get(code)?.name || code }))
+      ];
+      setMeta(p.id, { extraColors: sanitizeExtraColors(extraColors, p) });
+      added.push(...missing.map(code => `${p.code} ${code}`));
+    }
+    const keep = new Set(wanted);
+    const hiddenColors = resolvedColors(p, { includeHidden: true })
+      .map(c => String(c.code))
+      .filter(code => !keep.has(code));
+    setMeta(p.id, { hiddenColors });
+    updated.push(p.id);
+  }
+  if (updated.length) await saveDb(db, { meta: updated });
+  res.json({
+    updated: updated.length,
+    addedColors: added,
+    products: updated.map(id => productAdminView(PRODUCT_BY_ID.get(id)))
+  });
 });
 
 app.patch('/api/admin/products/badges', requireAdmin, async (req, res) => {
