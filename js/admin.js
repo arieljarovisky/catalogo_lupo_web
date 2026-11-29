@@ -1511,9 +1511,31 @@ async function init() {
   });
 
   try {
-    const settings = await api('/api/admin/settings');
+    const [settings, lists] = await Promise.all([api('/api/admin/settings'), api('/api/admin/lists')]);
     $('whatsappNumber').value = settings.whatsappNumber || '';
+    for (const id of ['botListAmba', 'botListInterior']) {
+      const sel = $(id);
+      sel.innerHTML = '<option value="">— Elegí una lista —</option>' +
+        lists.lists.map(l => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
+      sel.value = settings[id] || '';
+    }
+    $('botKey').value = settings.botKey || '';
+    if (settings.botKeyFromEnv) $('botKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable BOT_API_KEY de Vercel.)');
   } catch {}
+  $('copyBotKey').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('botKey').value); showFlash('Clave copiada.'); }
+    catch { $('botKey').select(); }
+  });
+  $('botForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', {
+        method: 'PATCH',
+        body: { whatsappNumber: $('whatsappNumber').value, botListAmba: $('botListAmba').value, botListInterior: $('botListInterior').value }
+      });
+      showFlash('Listas guardadas. Los mayoristas nuevos del bot van a ver esos precios.');
+    } catch (err) { showFlash(err.message, true); }
+  });
   $('settingsForm').addEventListener('submit', async e => {
     e.preventDefault();
     try {

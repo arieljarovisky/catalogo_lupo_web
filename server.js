@@ -1350,9 +1350,92 @@ app.get('/api/me', (req, res) => {
   });
 });
 
-app.get('/api/admin/settings', requireAdmin, (req, res) => {
+// Clave que usa el bot de WhatsApp para crear usuarios mayoristas. Se crea sola la primera vez
+// (o se fija con la variable BOT_API_KEY) y se ve en /admin → WhatsApp para pegarla en el bot.
+async function botKey() {
+  const env = String(process.env.BOT_API_KEY || '').trim();
+  if (env) return env;
+  db.settings = db.settings || {};
+  if (!db.settings.botKey) {
+    db.settings.botKey = crypto.randomBytes(24).toString('base64url');
+    await saveDb(db, { kv: ['settings'] });
+  }
+  return db.settings.botKey;
+}
+
+// Lista de precios para un mayorista nuevo según su zona: la elegida en /admin o, si no hay,
+// la última cuyo nombre diga Capital/AMBA o Interior.
+function botListFor(zona) {
+  const key = zona === 'interior' ? 'botListInterior' : 'botListAmba';
+  const chosen = getListById(db.settings?.[key]);
+  if (chosen) return chosen;
+  const re = zona === 'interior' ? /interior/i : /capital|amba|caba/i;
+  return [...db.priceLists].reverse().find(l => re.test(l.name)) || null;
+}
+
+const PASS_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+function newPassword() {
+  return Array.from(crypto.randomBytes(8), b => PASS_CHARS[b % PASS_CHARS.length]).join('');
+}
+function usernameBase(name) {
+  const base = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 14);
+  return base.length >= 3 ? base : 'mayorista';
+}
+
+app.post('/api/bot/wholesale-user', async (req, res) => {
+  const got = String(req.get('x-bot-key') || '');
+  const want = await botKey();
+  if (!got || got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) {
+    return res.status(401).json({ error: 'Clave del bot incorrecta' });
+  }
+  const phone = String(req.body?.phone || '').replace(/\D/g, '').slice(0, 20);
+  const zona = String(req.body?.zona || '').toLowerCase() === 'interior' ? 'interior' : 'amba';
+  const name = String(req.body?.name || '').trim().slice(0, 80);
+  const list = botListFor(zona);
+  if (!list) return res.status(400).json({ error: `No hay lista de precios para ${zona === 'interior' ? 'Interior' : 'AMBA'}. Elegila en /admin → WhatsApp.` });
+  const password = newPassword();
+  let user = phone ? db.users.find(u => u.phone === phone && u.role !== 'admin') : null;
+  let created = false;
+  if (user) {
+    user.passwordHash = hashPassword(password);
+    user.priceListId = list.id;
+    user.zona = zona;
+    if (USE_PG) await updatePgUser(user);
+    else await saveDb(db);
+  } else {
+    const base = usernameBase(name);
+    const tail = phone.slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
+    for (let i = 0; i < 6 && !user; i++) {
+      const username = i === 0 ? base : `${base}${i === 1 ? tail : tail + i}`;
+      if (db.users.some(u => u.username.toLowerCase() === username)) continue;
+      const candidate = {
+        id: uid(), username, name: name || username, passwordHash: hashPassword(password),
+        role: 'cliente', priceListId: list.id, discountPercent: 0, showStock: false,
+        phone, zona, createdBy: 'bot-whatsapp', createdAt: new Date().toISOString()
+      };
+      try {
+        if (USE_PG) await insertPgUser(candidate);
+        db.users.push(candidate);
+        if (!USE_PG) await saveDb(db);
+        user = candidate;
+        created = true;
+      } catch (err) {
+        if (!/duplicate|unique/i.test(String(err?.message))) throw err;
+      }
+    }
+    if (!user) return res.status(500).json({ error: 'No se pudo crear el usuario' });
+  }
+  res.json({ ok: true, created, username: user.username, password, listName: list.name, zona, url: publicBaseUrl(req) });
+});
+
+app.get('/api/admin/settings', requireAdmin, async (req, res) => {
   res.json({
-    whatsappNumber: db.settings?.whatsappNumber || ''
+    whatsappNumber: db.settings?.whatsappNumber || '',
+    botListAmba: botListFor('amba')?.id || '',
+    botListInterior: botListFor('interior')?.id || '',
+    botKey: await botKey(),
+    botKeyFromEnv: Boolean(String(process.env.BOT_API_KEY || '').trim())
   });
 });
 
@@ -1364,8 +1447,14 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
   }
   db.settings = db.settings || {};
   db.settings.whatsappNumber = digits;
+  for (const key of ['botListAmba', 'botListInterior']) {
+    if (req.body?.[key] === undefined) continue;
+    const id = String(req.body[key] || '');
+    if (id && !getListById(id)) return res.status(400).json({ error: 'Lista de precios inválida' });
+    db.settings[key] = id;
+  }
   await saveDb(db, { kv: ['settings'] });
-  res.json({ whatsappNumber: db.settings.whatsappNumber });
+  res.json({ whatsappNumber: db.settings.whatsappNumber, botListAmba: botListFor('amba')?.id || '', botListInterior: botListFor('interior')?.id || '' });
 });
 
 app.get('/api/admin/labels', requireAdmin, (req, res) => {
