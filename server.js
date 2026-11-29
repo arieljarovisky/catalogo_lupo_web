@@ -743,8 +743,9 @@ function allResolvedColors(p) {
       sourceName: c.sourceName || '',
       hex: c.hex || '',
       image: custom || c.image || '',
-      // Varias fotos del mismo color (galería de la tienda). Si se subió una foto a mano, va sola.
-      images: custom ? [custom] : (Array.isArray(c.images) && c.images.length ? c.images : []),
+      // Varias fotos del mismo color (galería de la tienda). Si se subió una foto a mano, va sola;
+      // si se eligió como principal otra foto de la galería, la galería se mantiene.
+      images: galleryWith(c.images, custom),
       originalImage: c.image || '',
       hasCustomImage: Boolean(custom),
       added: false
@@ -811,6 +812,30 @@ async function saveDataUrl(productId, dataUrl, suffix = '') {
     return { error: `No se pudo guardar la imagen: ${err.message}` };
   }
   return { path: IS_VERCEL ? `/assets/uploads/${filename}` : `assets/uploads/${filename}` };
+}
+
+/** Galería de fotos: la original, o solo la subida a mano si no es una de la galería. */
+function galleryWith(images, custom) {
+  const list = Array.isArray(images) ? images.filter(Boolean) : [];
+  if (!custom) return list;
+  return list.includes(custom) ? list : [custom];
+}
+
+/** Ruta o URL de una foto tal como la manda el navegador (sin "/" inicial ni "?v="). */
+function plainPhotoSrc(src) {
+  const value = String(src || '').trim();
+  if (/^https?:\/\//i.test(value)) return value;
+  return value.replace(/^\//, '').replace(/\?.*$/, '');
+}
+
+/** Fotos que ya tiene el producto (originales, de cada color y sus galerías). */
+function productPhotoSet(p) {
+  const out = new Set();
+  const add = v => { if (v) out.add(String(v)); };
+  add(p.image);
+  (p.images || []).forEach(add);
+  (p.colors || []).forEach(c => { add(c.image); (c.images || []).forEach(add); });
+  return out;
 }
 
 async function deleteUpload(relPath) {
@@ -930,6 +955,7 @@ function productAdminView(p) {
     image: resolvedImage(p),
     originalImage: p.image,
     hasCustomImage: Boolean(meta.image),
+    images: galleryWith(p.images, meta.image),
     colors: resolvedColors(p, { includeHidden: true }),
     sizes: p.sizes || '',
     stock: meta.stock && typeof meta.stock === 'object' ? meta.stock : {},
@@ -1006,7 +1032,7 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
     page: p.page,
     image: resolvedImage(p),
     hasCustomImage: Boolean(meta.image),
-    images: !meta.image && Array.isArray(p.images) ? p.images : [],
+    images: galleryWith(p.images, meta.image),
     colors: resolvedColors(p).map(({ code, name, hex, image, images, hasCustomImage }) => ({ code, name, hex, image, images, hasCustomImage })),
     sizes: p.sizes || '',
     // null = no se informa stock (sin sesión, cliente sin permiso o producto oculto).
@@ -2357,10 +2383,19 @@ app.post('/api/admin/products/:id/image', requireAdmin, async (req, res) => {
   try {
     const p = PRODUCT_BY_ID.get(req.params.id);
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
-    const saved = await saveDataUrl(p.id, req.body?.dataUrl);
-    if (saved.error) return res.status(400).json({ error: saved.error });
+    let image;
+    if (req.body?.src) {
+      // Elegir como principal una foto que el producto ya tiene (por ejemplo, otra de la galería).
+      image = plainPhotoSrc(req.body.src);
+      if (!productPhotoSet(p).has(image)) return res.status(400).json({ error: 'Esa foto no es de este producto.' });
+      if (image === p.image) image = '';
+    } else {
+      const saved = await saveDataUrl(p.id, req.body?.dataUrl);
+      if (saved.error) return res.status(400).json({ error: saved.error });
+      image = saved.path;
+    }
     await deleteUpload(getMeta(p.id).image);
-    setMeta(p.id, { image: saved.path });
+    setMeta(p.id, { image });
     await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
@@ -2442,11 +2477,21 @@ app.post('/api/admin/products/:id/colors/:code/image', requireAdmin, async (req,
     const code = decodeURIComponent(String(req.params.code || '')).trim();
     const color = findProductColor(p, code);
     if (!color) return res.status(404).json({ error: 'Color no encontrado' });
-    const saved = await saveDataUrl(p.id, req.body?.dataUrl, code);
-    if (saved.error) return res.status(400).json({ error: saved.error });
+    let image;
+    if (req.body?.src) {
+      // Elegir como principal del color otra foto de su galería.
+      image = plainPhotoSrc(req.body.src);
+      const own = new Set([color.originalImage, ...(color.images || [])].filter(Boolean).map(String));
+      if (!own.has(image)) return res.status(400).json({ error: 'Esa foto no es de este color.' });
+      if (image === color.originalImage) image = '';
+    } else {
+      const saved = await saveDataUrl(p.id, req.body?.dataUrl, code);
+      if (saved.error) return res.status(400).json({ error: saved.error });
+      image = saved.path;
+    }
     const prev = (getMeta(p.id).colorImages || {})[code];
     await deleteUpload(prev);
-    setColorImage(p.id, code, saved.path);
+    setColorImage(p.id, code, image);
     await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
