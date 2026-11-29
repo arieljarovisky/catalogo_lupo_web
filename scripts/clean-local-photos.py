@@ -150,7 +150,7 @@ def framed(im, clean_background=True):
     if box:
         im = im.crop(box)
     w, h = im.size
-    margin = 0.08
+    margin = 0.03
     cw = max(w / (1 - 2 * margin), h / (1 - 2 * margin) * RATIO)
     ch = cw / RATIO
     canvas = Image.new("RGB", (round(cw), round(ch)), "white")
