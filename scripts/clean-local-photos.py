@@ -15,7 +15,7 @@ import json
 import re
 
 import pymupdf
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 DATA = "data.js"
 CATALOGS = {"Lencería 2026", "Medias 2026"}
@@ -44,6 +44,44 @@ def decoration_xrefs(doc):
     return {x for x, n in count.items() if n >= limit}
 
 
+_shadow = {}
+
+
+def visible_mask(pdf, pno, xref):
+    """Dónde se ve de verdad la imagen en la página. Muchas fotos están recortadas con un trazado
+    (ej. sólo el corpiño de una foto de cuerpo entero): se pinta la imagen de magenta en una copia
+    del PDF y se mira qué píxeles de la página quedaron magenta."""
+    key = (pdf, pno)
+    if key not in _shadow:
+        _shadow[key] = {}
+    if xref not in _shadow[key]:
+        doc = pymupdf.open(pdf)
+        page = doc[pno]
+        base = doc.extract_image(xref)
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, base["width"], base["height"]), False)
+        pix.set_rect(pix.irect, (255, 0, 255))
+        page.replace_image(xref, pixmap=pix)
+        shot = page.get_pixmap(dpi=72)
+        im = Image.frombytes("RGB", (shot.width, shot.height), shot.samples)
+        r, g, b = [ch.point(lambda v, t=t: 255 if (v > 200) == t else 0) for ch, t in zip(im.split(), (True, False, True))]
+        _shadow[key][xref] = ImageChops.multiply(ImageChops.multiply(r, g), b)
+        doc.close()
+    return _shadow[key][xref]
+
+
+def visible_rect(page, xref, rect):
+    mask = visible_mask(page.parent.name, page.number, xref)
+    sx, sy = mask.width / page.rect.width, mask.height / page.rect.height
+    box = pymupdf.IRect(round(rect.x0 * sx), round(rect.y0 * sy), round(rect.x1 * sx), round(rect.y1 * sy))
+    box &= pymupdf.IRect(0, 0, mask.width, mask.height)
+    if box.is_empty:
+        return rect
+    seen = mask.crop(tuple(box)).getbbox()
+    if not seen:
+        return rect
+    return pymupdf.Rect((box.x0 + seen[0]) / sx, (box.y0 + seen[1]) / sy, (box.x0 + seen[2]) / sx, (box.y0 + seen[3]) / sy)
+
+
 def candidates(page, skip):
     out = []
     for info in page.get_images(full=True):
@@ -51,8 +89,20 @@ def candidates(page, skip):
         if xref in skip or w < 120 or h < 120:
             continue
         for r in page.get_image_rects(xref):
-            out.append({"xref": xref, "smask": smask, "rect": r, "area": r.width * r.height})
+            v = visible_rect(page, xref, r)
+            out.append({"xref": xref, "smask": smask, "full": r, "rect": v, "area": v.width * v.height})
     return out
+
+
+def visible_photo(doc, c):
+    """La foto embebida, recortada a la parte que se ve en la página."""
+    im = photo_on_white(doc, c["xref"], c["smask"])
+    f, v = c["full"], c["rect"]
+    if f.width <= 0 or f.height <= 0:
+        return im
+    sx, sy = im.width / f.width, im.height / f.height
+    return im.crop((max(0, round((v.x0 - f.x0) * sx)), max(0, round((v.y0 - f.y0) * sy)),
+                    min(im.width, round((v.x1 - f.x0) * sx)), min(im.height, round((v.y1 - f.y0) * sy))))
 
 
 def photo_on_white(doc, xref, smask):
@@ -70,13 +120,23 @@ def photo_on_white(doc, xref, smask):
 
 
 def whiten(im):
-    """Lleva a blanco puro los tonos casi blancos del fondo (restos de figuras celestes del PDF)."""
+    """Lleva a blanco puro los tonos casi blancos del fondo (restos de figuras celestes del PDF).
+    Sólo los que tocan el borde de la foto: una media blanca en el medio queda como está."""
     px = im.load()
     w, h = im.size
+    mask = Image.new("L", im.size, 0)
+    mp = mask.load()
     for y in range(h):
         for x in range(w):
             r, g, b = px[x, y]
             if min(r, g, b) >= 228 and max(r, g, b) - min(r, g, b) <= 30:
+                mp[x, y] = 255
+    for x, y in [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] + [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]:
+        if mp[x, y] == 255:
+            ImageDraw.floodfill(mask, (x, y), 128)
+    for y in range(h):
+        for x in range(w):
+            if mp[x, y] == 128:
                 px[x, y] = (255, 255, 255)
     return im
 
@@ -152,7 +212,7 @@ def photo_above(cands, label, exclude=None):
             continue
         if not (r.x0 - 5 <= cx <= r.x1 + 5):
             continue
-        if not (r.y0 < label.y0 and r.y1 > label.y0 - 60):
+        if not (r.y0 < label.y0 - 30 and r.y1 > label.y0 - 60):
             continue
         if best is None or c["area"] < best["area"]:
             best = c
@@ -164,7 +224,7 @@ def main():
     docs, skips = {}, {}
     done_main = done_colors = 0
     for p in products:
-        if p.get("catalog") not in CATALOGS or not str(p.get("image", "")).startswith("assets/"):
+        if p.get("catalog") not in CATALOGS:
             continue
         pdf = p["pdf"]
         if pdf not in docs:
@@ -181,7 +241,7 @@ def main():
             continue
         main_c = max(cands, key=lambda c: c["area"])
         out = f"assets/products/clean/{p['id']}.jpg"
-        framed(photo_on_white(doc, main_c["xref"], main_c["smask"])).save(out, "JPEG", quality=90, optimize=True)
+        framed(visible_photo(doc, main_c)).save(out, "JPEG", quality=90, optimize=True)
         p["image"] = out
         done_main += 1
         hits = {}
@@ -207,7 +267,7 @@ def main():
                 c["image"] = out
                 continue
             hit, _cx, label = hits[i]
-            im = photo_on_white(doc, hit["xref"], hit["smask"])
+            im = visible_photo(doc, hit)
             # En la página, lo que queda debajo de la etiqueta está tapado: no se usa.
             r = hit["rect"]
             if r.y1 > label.y0 and r.height > 0:
@@ -223,6 +283,11 @@ def main():
             framed(im).save(cout, "JPEG", quality=90, optimize=True)
             c["image"] = cout
             done_colors += 1
+        # La foto grande del PDF a veces muestra un color que no se vende (ej. 40354: negra en la
+        # página, pero sólo viene Nude). En la grilla va la foto del primer color con foto propia.
+        first = next((c["image"] for c in p.get("colors") or [] if "/colors/clean/" in str(c.get("image") or "")), None)
+        if first:
+            p["image"] = first
     save(products)
     print(f"Fotos principales: {done_main}. Fotos de color: {done_colors}.")
 
