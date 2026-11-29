@@ -25,6 +25,7 @@ const {
   deletePgFile
 } = require('./lib/db-postgres');
 const { buildXlsx } = require('./lib/xlsx');
+const { readPriceEntries, matchPriceEntries } = require('./lib/price-import');
 const { buildCatalogPdf } = require('./lib/catalog-pdf');
 const {
   USE_LUPOHUB,
@@ -2309,6 +2310,106 @@ app.patch('/api/admin/lists/:id/prices', requireAdmin, async (req, res) => {
   res.json({
     pricedCount: Object.values(list.prices).filter(v => Number.isFinite(v)).length
   });
+});
+
+/**
+ * Importar una lista de precios desde un archivo (Excel, CSV, PDF de la lista Lupo) o texto pegado.
+ * Con dryRun solo devuelve el resumen del cruce; sin dryRun guarda los precios en la lista elegida
+ * (o en una lista nueva). Solo toca artículos del surtido de Argentina.
+ */
+app.post('/api/admin/lists/import', requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const dryRun = Boolean(body.dryRun);
+    const replaceAll = Boolean(body.replaceAll);
+    const listId = String(body.listId || '');
+    const newName = String(body.name || '').trim();
+    let list = null;
+    if (listId) {
+      list = getListById(listId);
+      if (!list) return res.status(404).json({ error: 'Lista no encontrada' });
+    } else if (!newName) {
+      return res.status(400).json({ error: 'Poné el nombre de la lista nueva.' });
+    }
+
+    let source;
+    if (body.fileBase64) {
+      const buffer = Buffer.from(String(body.fileBase64).replace(/^data:[^,]*,/, ''), 'base64');
+      if (!buffer.length) return res.status(400).json({ error: 'El archivo está vacío.' });
+      source = { buffer, filename: String(body.filename || '') };
+    } else if (String(body.text || '').trim()) {
+      source = { text: String(body.text) };
+    } else {
+      return res.status(400).json({ error: 'Elegí un archivo o pegá la lista.' });
+    }
+
+    let entries;
+    try {
+      entries = await readPriceEntries(source);
+    } catch (err) {
+      return res.status(400).json({ error: err.message || 'No se pudo leer el archivo.' });
+    }
+    if (!entries.length) {
+      return res.status(400).json({ error: 'No encontré precios en el archivo. Tiene que tener una columna con el código y otra con el precio.' });
+    }
+
+    const products = PRODUCTS.filter(isArgentinaProduct);
+    const match = matchPriceEntries(entries, products);
+    const current = list ? (list.prices || {}) : {};
+    const changes = {};
+    for (const [productId, price] of Object.entries(match.prices)) {
+      if (current[productId] !== price) changes[productId] = price;
+    }
+    let removed = 0;
+    if (replaceAll) {
+      for (const productId of Object.keys(current)) {
+        if (!(productId in match.prices) && Number.isFinite(current[productId])) {
+          changes[productId] = null;
+          removed++;
+        }
+      }
+    }
+    const summary = {
+      rows: entries.length,
+      matchedRows: match.matchedRows,
+      pricedProducts: Object.keys(match.prices).length,
+      changed: Object.values(changes).filter(v => v != null).length,
+      removed,
+      unmatched: match.unmatched.slice(0, 300),
+      unmatchedCount: match.unmatched.length,
+      missing: match.missing.slice(0, 300).map(p => ({ code: p.code, name: p.name })),
+      missingCount: match.missing.length,
+      sample: Object.entries(match.prices).slice(0, 8).map(([id, price]) => {
+        const p = PRODUCT_BY_ID.get(id);
+        return { code: p.code, name: p.name, price, before: Number.isFinite(current[id]) ? current[id] : null };
+      })
+    };
+    if (dryRun) return res.json({ preview: summary });
+
+    let created = false;
+    if (!list) {
+      list = { id: uid(), name: newName, prices: {} };
+      db.priceLists.push(list);
+      created = true;
+    }
+    if (!list.prices) list.prices = {};
+    for (const [productId, price] of Object.entries(changes)) {
+      if (price == null) delete list.prices[productId];
+      else list.prices[productId] = price;
+    }
+    await saveDb(db, { lists: created, prices: { [list.id]: changes } });
+    res.json({
+      imported: summary,
+      list: {
+        id: list.id,
+        name: list.name,
+        pricedCount: Object.values(list.prices).filter(v => Number.isFinite(v)).length
+      }
+    });
+  } catch (err) {
+    console.error('POST /api/admin/lists/import', err);
+    res.status(500).json({ error: err.message || 'No se pudo importar la lista.' });
+  }
 });
 
 app.get('/api/admin/users', requireAdmin, (req, res) => {

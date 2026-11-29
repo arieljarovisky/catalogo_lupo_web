@@ -192,6 +192,34 @@
         </div>
         <button class="btn btn-black" type="submit">Crear lista</button>
       </form>
+      <details id="importBox" class="import-box">
+        <summary>Importar una lista de precios (Excel, CSV o PDF de la lista Lupo)</summary>
+        <p class="muted">Subí el archivo de la lista. Se buscan los artículos por código y se cargan los precios. Antes de guardar te mostramos qué encontró.</p>
+        <div class="import-grid">
+          <div class="field">
+            <label for="importFile">Archivo</label>
+            <input id="importFile" type="file" accept=".xlsx,.csv,.txt,.pdf">
+          </div>
+          <div class="field">
+            <label for="importTarget">Guardar en</label>
+            <select id="importTarget"></select>
+          </div>
+          <div class="field" id="importNameField">
+            <label for="importName">Nombre de la lista nueva</label>
+            <input id="importName" placeholder="Ej: Diciembre 2026 Interior">
+          </div>
+        </div>
+        <details class="builder-paste">
+          <summary>O pegá las filas copiadas del Excel (código, descripción, precio)</summary>
+          <textarea id="importText" rows="4" placeholder="Copiá las columnas del Excel y pegalas acá."></textarea>
+        </details>
+        <label class="import-check"><input id="importReplaceAll" type="checkbox"> Borrar los precios de artículos que no vienen en el archivo</label>
+        <div class="import-actions">
+          <button id="importPreviewBtn" class="btn btn-ghost" type="button">Revisar</button>
+          <button id="importApplyBtn" class="btn btn-red" type="button" hidden>Importar precios</button>
+        </div>
+        <div id="importResult" class="import-result" hidden></div>
+      </details>
       <div class="toolbar">
         <select id="listSelect"></select>
         <input id="listRename" placeholder="Nombre de la lista">
@@ -424,6 +452,6 @@
   </div>
 
   <script src="/js/common.js?v=7"></script>
-  <script src="/js/admin.js?v=21"></script>
+  <script src="/js/admin.js?v=22"></script>
 </body>
 </html>

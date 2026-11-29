@@ -509,6 +509,7 @@ function fillListSelects() {
   $('listSelect').innerHTML = options;
   $('userList').innerHTML = lists.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)}</option>`).join('');
   if (currentListId) $('listSelect').value = currentListId;
+  fillImportTarget();
   document.querySelectorAll('[data-user-list]').forEach(sel => {
     const current = sel.dataset.current;
     sel.innerHTML = lists.map(l => `<option value="${escapeHtml(l.id)}" ${l.id === current ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
@@ -585,6 +586,76 @@ function renderUsers() {
       </td>
     </tr>
   `).join('');
+}
+
+/* ---------- Importar lista de precios ---------- */
+
+function fillImportTarget() {
+  const sel = $('importTarget');
+  if (!sel) return;
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Lista nueva…</option>' +
+    lists.map(l => `<option value="${escapeHtml(l.id)}">Reemplazar precios en: ${escapeHtml(l.name)}</option>`).join('');
+  if ([...sel.options].some(o => o.value === current)) sel.value = current;
+  $('importNameField').hidden = Boolean(sel.value);
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function importRequestBody(dryRun) {
+  const file = $('importFile').files[0];
+  const text = $('importText').value;
+  if (!file && !text.trim()) throw new Error('Elegí un archivo o pegá la lista.');
+  const listId = $('importTarget').value;
+  const name = $('importName').value.trim();
+  if (!listId && !name) throw new Error('Poné el nombre de la lista nueva.');
+  const body = { dryRun, listId, name, replaceAll: $('importReplaceAll').checked };
+  if (file) {
+    if (file.size > 5 * 1024 * 1024) throw new Error('El archivo no puede superar 5 MB.');
+    body.fileBase64 = await readFileAsBase64(file);
+    body.filename = file.name;
+  } else {
+    body.text = text;
+  }
+  return body;
+}
+
+function renderImportSummary(sum, done) {
+  const target = $('importTarget').value;
+  const listName = target ? (lists.find(l => l.id === target)?.name || '') : $('importName').value.trim();
+  const title = done
+    ? `Listo: se guardaron los precios en “${escapeHtml(listName)}”.`
+    : `Se encontraron ${sum.pricedProducts} productos del catálogo con precio.`;
+  const lines = [
+    `${sum.rows} filas con precio en el archivo, ${sum.matchedRows} coinciden con artículos del catálogo.`,
+    target ? `${sum.changed} precios ${done ? 'cambiaron' : 'van a cambiar'}.` : '',
+    sum.removed ? `${sum.removed} precios de artículos que no vienen en el archivo ${done ? 'se borraron' : 'se van a borrar'}.` : ''
+  ].filter(Boolean);
+  const sample = (sum.sample || []).length ? `<details ${done ? '' : 'open'}><summary>Ejemplos</summary><table>
+    <tr><th>Código</th><th>Producto</th>${target ? '<th>Antes</th>' : ''}<th>Precio</th></tr>
+    ${sum.sample.map(r => `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(translateText(r.name))}</td>${target ? `<td>${escapeHtml(formatArs(r.before))}</td>` : ''}<td><b>${escapeHtml(formatArs(r.price))}</b></td></tr>`).join('')}
+  </table></details>` : '';
+  const unmatched = sum.unmatchedCount ? `<details><summary>${sum.unmatchedCount} filas del archivo no están en el catálogo de Argentina</summary><ul>
+    ${sum.unmatched.map(r => `<li>${escapeHtml(r.code)} ${escapeHtml(r.name || '')} · ${escapeHtml(formatArs(r.price))}</li>`).join('')}
+  </ul></details>` : '';
+  const missing = sum.missingCount ? `<details><summary>${sum.missingCount} artículos del catálogo no vienen en el archivo${!target ? ' (quedan sin precio)' : ($('importReplaceAll').checked ? ' (se les borra el precio)' : ' (conservan el precio que tenían)')}</summary><ul>
+    ${sum.missing.map(r => `<li>${escapeHtml(r.code)} ${escapeHtml(translateText(r.name || ''))}</li>`).join('')}
+  </ul></details>` : '';
+  const box = $('importResult');
+  box.hidden = false;
+  box.innerHTML = `<h4>${title}</h4>${lines.map(l => `<div>${l}</div>`).join('')}${sample}${unmatched}${missing}`;
+}
+
+function resetImportPreview() {
+  $('importApplyBtn').hidden = true;
+  $('importResult').hidden = true;
 }
 
 async function refreshLists() {
@@ -1277,6 +1348,48 @@ async function init() {
       if (!data) return;
       showFlash('Productos quitados de Argentina.');
     } catch (err) { showFlash(err.message, true); }
+  });
+
+  ['importFile', 'importText', 'importTarget', 'importName', 'importReplaceAll'].forEach(id => {
+    $(id).addEventListener(id === 'importText' || id === 'importName' ? 'input' : 'change', resetImportPreview);
+  });
+  $('importTarget').addEventListener('change', () => { $('importNameField').hidden = Boolean($('importTarget').value); });
+  $('importPreviewBtn').addEventListener('click', async () => {
+    const btn = $('importPreviewBtn');
+    btn.disabled = true;
+    btn.textContent = 'Revisando…';
+    try {
+      const data = await api('/api/admin/lists/import', { method: 'POST', body: await importRequestBody(true) });
+      renderImportSummary(data.preview, false);
+      $('importApplyBtn').hidden = !data.preview.pricedProducts;
+    } catch (err) {
+      resetImportPreview();
+      showFlash(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Revisar';
+    }
+  });
+  $('importApplyBtn').addEventListener('click', async () => {
+    if (Object.keys(dirtyPrices).length && !confirm('Hay precios sin guardar en la lista abierta. ¿Importar igual?')) return;
+    const btn = $('importApplyBtn');
+    btn.disabled = true;
+    try {
+      const data = await api('/api/admin/lists/import', { method: 'POST', body: await importRequestBody(false) });
+      renderImportSummary(data.imported, true);
+      btn.hidden = true;
+      await refreshLists();
+      await loadList(data.list.id);
+      $('importTarget').value = data.list.id;
+      $('importNameField').hidden = true;
+      $('importFile').value = '';
+      $('importText').value = '';
+      showFlash(`Lista “${data.list.name}” importada: ${data.list.pricedCount} productos con precio.`);
+    } catch (err) {
+      showFlash(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   $('newListForm').addEventListener('submit', async e => {
