@@ -36,7 +36,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{data.js,db.json,*-prices.json,catalogs.json,index.html,admin.html,login.html,pedido-brasil.html,styles.css,app.js,logo.svg,js/**,lib/**,node_modules/pdfkit/js/data/**,orders/**}",
+      "includeFiles": "{data.js,db.json,*-prices.json,catalogs.json,index.html,admin.html,login.html,pedido-brasil.html,styles.css,app.js,logo.svg,favicon.ico,js/**,lib/**,node_modules/pdfkit/js/data/**,orders/**}",
       "excludeFiles": "{pdfs,tmp_pdf_text}/**",
       "maxDuration": 60
     }
