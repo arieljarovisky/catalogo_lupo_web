@@ -14,7 +14,7 @@ window.LupoCommon = (() => {
     ['respirabilidade', 'respirabilidad'], ['secagem rápida', 'secado rápido'], ['suor', 'sudor'], ['bactérias', 'bacterias'], ['odores', 'olores'],
     ['frescor', 'frescura'], ['conforto', 'comodidad'], ['durante o uso', 'durante el uso'], ['durante a prática', 'durante la práctica'],
     ['alças', 'breteles'], ['alça', 'bretel'], ['costas', 'espalda'], ['corpo', 'cuerpo'], ['bojo removível', 'copa removible'], ['bojo', 'copa'],
-    ['cós', 'cintura'], ['bolso', 'bolsillo'], ['bolsos', 'bolsillos'], ['frontal', 'delantero'], ['traseiro', 'trasero'], ['lateral', 'lateral'],
+    ['cós', 'cintura'], ['frontal', 'delantero'], ['traseiro', 'trasero'], ['lateral', 'lateral'],
     ['alto suporte', 'soporte alto'], ['suporte alto', 'soporte alto'], ['suporte médio', 'soporte medio'], ['suporte leve', 'soporte leve'], ['sustenta??o', 'sujeción'],
     ['modelagem', 'modelado'], ['ajuste confortável', 'ajuste cómodo'], ['liberdade de movimento', 'libertad de movimiento'],
     ['ideal para', 'ideal para'], ['atividades', 'actividades'], ['baixo impacto', 'bajo impacto'], ['médio impacto', 'impacto medio'], ['alto impacto', 'alto impacto'],
