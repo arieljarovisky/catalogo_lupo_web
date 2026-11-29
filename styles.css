@@ -2235,3 +2235,20 @@ button, input, select, textarea { font-family: var(--font); }
 .choice-chip.active .chip-dot { box-shadow: 0 0 0 1.5px #fff; }
 .btn.btn-danger { color: #b42318; border-color: #f1c4c0; }
 .btn.btn-danger:hover { background: #fdf1f0; border-color: #b42318; }
+
+/* Importar lista de precios */
+.import-box { margin-bottom: 16px; padding: 14px; border: 1px solid var(--line); background: var(--soft); border-radius: var(--radius); font-size: 14px; }
+.import-box > summary { cursor: pointer; font-weight: 600; }
+.import-box > p { margin: 8px 0 12px; font-size: 13px; }
+.import-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.import-grid input[type=file] { font-size: 13px; padding: 8px 0; }
+.import-check { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; font-size: 13px; }
+.import-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.import-result { margin-top: 12px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: 13px; }
+.import-result h4 { margin: 0 0 6px; font-size: 14px; }
+.import-result ul { margin: 6px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; }
+.import-result details { margin-top: 8px; }
+.import-result summary { cursor: pointer; }
+.import-result table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.import-result td, .import-result th { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+@media (max-width: 760px) { .import-grid { grid-template-columns: 1fr; } }
