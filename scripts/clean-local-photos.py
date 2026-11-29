@@ -141,9 +141,9 @@ def whiten(im):
     return im
 
 
-def framed(im):
+def framed(im, clean_background=True):
     """Recorta el blanco sobrante y centra en un lienzo blanco 4:5 con margen."""
-    im = whiten(im.copy())
+    im = whiten(im.copy()) if clean_background else im.copy()
     bg = Image.new("RGB", im.size, "white")
     diff = ImageChops.difference(im, bg).convert("L").point(lambda v: 255 if v > 18 else 0)
     box = diff.getbbox()
