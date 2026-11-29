@@ -561,7 +561,7 @@ function renderCustomCatalogs() {
   const body = $('customCatalogRows');
   if (!body) return;
   if (!customCatalogs.length) {
-    body.innerHTML = '<tr><td colspan="5" class="muted">Todavía no armaste ningún catálogo. Tocá “Nuevo catálogo” para empezar.</td></tr>';
+    body.innerHTML = '<tr><td colspan="6" class="muted">Todavía no armaste ningún catálogo. Tocá “Nuevo catálogo” para empezar.</td></tr>';
     return;
   }
   body.innerHTML = customCatalogs.map(c => `
@@ -569,6 +569,7 @@ function renderCustomCatalogs() {
       <td><b>${escapeHtml(c.name)}</b>${c.subtitle ? `<div class="muted" style="font-size:12px;">${escapeHtml(c.subtitle)}</div>` : ''}</td>
       <td>${c.productCount || 0}</td>
       <td>${c.priceListName ? escapeHtml(c.priceListName) : '<span class="muted">Sin precios</span>'}</td>
+      <td>${c.showInWeb ? 'Sí, como pestaña' : '<span class="muted">No</span>'}</td>
       <td>${escapeHtml(formatShortDate(c.updatedAt))}</td>
       <td>
         <div class="custom-catalogs-actions">
@@ -660,6 +661,7 @@ function openBuilder(catalog) {
   $('builderPriceList').innerHTML = '<option value="">Sin precios</option>' + lists.map(l =>
     `<option value="${escapeHtml(l.id)}">Lista ${escapeHtml(l.name)}</option>`).join('');
   $('builderPriceList').value = catalog?.priceListId || '';
+  $('builderShowInWeb').checked = catalog ? catalog.showInWeb !== false : true;
   $('builderSearch').value = '';
   $('builderScope').value = 'local';
   $('builderCatalogFilter').value = '';
@@ -686,6 +688,7 @@ async function saveBuilder() {
     name,
     subtitle: $('builderSubtitle').value.trim(),
     priceListId: $('builderPriceList').value,
+    showInWeb: $('builderShowInWeb').checked,
     productIds: builderIds
   };
   const res = builderId
@@ -730,6 +733,30 @@ function bindCatalogBuilder() {
     card.classList.toggle('on', on);
     card.setAttribute('aria-pressed', String(on));
     renderBuilderSelected();
+  });
+  $('builderAddCodes').addEventListener('click', () => {
+    const wanted = ($('builderCodes').value.match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|\d{3,}/g) || []).map(c => c.toUpperCase());
+    if (!wanted.length) {
+      showFlash('Pegá al menos un código.', true);
+      return;
+    }
+    const current = new Set(builderIds);
+    const missing = [];
+    let added = 0;
+    for (const code of wanted) {
+      // Si un código está en dos catálogos, se usa el primero de la lista general.
+      const match = products.find(p => String(p.code || '').toUpperCase() === code);
+      if (!match) { missing.push(code); continue; }
+      if (current.has(match.id)) continue;
+      builderIds.push(match.id);
+      current.add(match.id);
+      added += 1;
+    }
+    renderBuilder();
+    $('builderCodes').value = missing.join(' ');
+    showFlash(missing.length
+      ? `Agregados ${added}. No encontré: ${missing.join(', ')}`
+      : `Agregados ${added} productos.`, Boolean(missing.length));
   });
   $('builderAddAll').addEventListener('click', () => {
     const current = new Set(builderIds);

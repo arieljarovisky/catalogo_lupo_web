@@ -2168,6 +2168,10 @@ button, input, select, textarea { font-family: var(--font); }
 .catalog-builder-filters .sort-select { width: 100%; min-width: 0; height: 42px; font-size: 14px; }
 .catalog-builder-filters input { height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: 14px; background: #fff; color: var(--ink); min-width: 0; }
 .catalog-builder-filters input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(17, 17, 17, .08); }
+.builder-paste { margin-bottom: 8px; font-size: 13px; }
+.builder-paste summary { cursor: pointer; color: var(--muted); padding: 2px 0; }
+.builder-paste textarea { width: 100%; margin: 6px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; resize: vertical; }
+.builder-paste .btn { min-height: 32px; padding: 6px 10px; font-size: 12px; }
 .catalog-builder-pick-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 13px; }
 .catalog-builder-pick-bar .btn { min-height: 32px; padding: 6px 10px; font-size: 12px; }
 .builder-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; align-content: start; grid-auto-rows: max-content; padding: 2px; }
