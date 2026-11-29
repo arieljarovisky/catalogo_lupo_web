@@ -693,8 +693,9 @@ async function init() {
     if ($('dockPedidoPageBtn')) $('dockPedidoPageBtn').hidden = false;
   } else if (currentUser) {
     const discount = Number(me.discountPercent) || Number(me.user?.discountPercent) || 0;
-    const listLabel = me.priceListName ? `Lista ${me.priceListName}` : 'Sin lista asignada';
-    $('userList').textContent = discount > 0 ? `${listLabel} · ${discount}% off` : listLabel;
+    // El nombre de la lista de precios no se muestra a nadie.
+    $('userList').textContent = discount > 0 ? `${discount}% off` : '';
+    $('userList').hidden = !(discount > 0);
     if (admin && $('brasilLink')) $('brasilLink').hidden = false;
   }
 
