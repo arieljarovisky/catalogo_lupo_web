@@ -331,7 +331,12 @@ function renderEditorColors(p) {
     <p class="muted editor-colors-help">Destildá los colores que no tenés: dejan de mostrarse en el catálogo. Se guarda solo.</p>`;
   wrap.innerHTML = toolbar + colors.map(c => {
     const src = c.image || '';
-    const img = src ? `<img src="${escapeHtml(src)}" alt="">` : '<span class="editor-color-empty">Sin foto</span>';
+    const hex = /^#[0-9a-f]{6}$/i.test(String(c.hex || '')) ? c.hex : '';
+    // Los recortes de la grilla del PDF de Brasil no sirven de muestra: se muestra el color real.
+    const isPdfCrop = !c.hasCustomImage && /(^|\/)assets\/colors\/lupo-/.test(src);
+    const img = hex && (isPdfCrop || !src)
+      ? `<span class="editor-color-swatch" style="background:${hex}"></span>`
+      : src ? `<img src="${escapeHtml(src)}" alt="">` : '<span class="editor-color-empty">Sin foto</span>';
     const available = c.available !== false;
     return `<article class="editor-color-card${available ? '' : ' is-unavailable'}" data-color-code="${escapeHtml(c.code)}">
       <div class="editor-color-thumb">${img}</div>
@@ -381,6 +386,40 @@ function syncEditorColorsCount() {
   });
   const count = wrap.querySelector('[data-colors-count]');
   if (count) count.textContent = `${boxes.filter(b => b.checked).length} de ${boxes.length} colores disponibles`;
+}
+
+/**
+ * Lee lo que se pega en "Pegar una lista de códigos". Acepta una lista suelta de códigos o filas
+ * copiadas de una cotización en Excel (Código · Descripción · SKU …): el SKU es talle + color
+ * (ej. 1302498 → color 2498), así que de cada fila se toma también el color.
+ */
+function parsePastedCodes(text) {
+  const codeRe = /[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+/;
+  const codes = [];
+  const colors = new Map();
+  const seen = new Set();
+  const lines = String(text || '').split(/\r?\n/);
+  const rowMode = lines.some(line => /\t/.test(line) && codeRe.test(line));
+  const push = code => {
+    if (!seen.has(code)) { seen.add(code); codes.push(code); }
+  };
+  if (rowMode) {
+    for (const line of lines) {
+      const cells = line.split('\t').map(c => c.trim());
+      const codeIdx = cells.findIndex(c => new RegExp(`^${codeRe.source}$`).test(c));
+      if (codeIdx < 0) continue;
+      const code = cells[codeIdx].toUpperCase();
+      push(code);
+      const sku = cells.slice(codeIdx + 1).find(c => /^\d{7,8}$/.test(c));
+      if (sku) {
+        if (!colors.has(code)) colors.set(code, new Set());
+        colors.get(code).add(sku.slice(-4));
+      }
+    }
+  } else {
+    (String(text || '').match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|\d{3,}/g) || []).forEach(c => push(c.toUpperCase()));
+  }
+  return { codes, colors };
 }
 
 function renderEditorStock(p) {
@@ -776,19 +815,23 @@ function bindCatalogBuilder() {
     card.setAttribute('aria-pressed', String(on));
     renderBuilderSelected();
   });
-  $('builderAddCodes').addEventListener('click', () => {
-    const wanted = ($('builderCodes').value.match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|\d{3,}/g) || []).map(c => c.toUpperCase());
-    if (!wanted.length) {
+  $('builderAddCodes').addEventListener('click', async () => {
+    const parsed = parsePastedCodes($('builderCodes').value);
+    if (!parsed.codes.length) {
       showFlash('Pegá al menos un código.', true);
       return;
     }
     const current = new Set(builderIds);
     const missing = [];
+    const colorItems = [];
     let added = 0;
-    for (const code of wanted) {
-      // Si un código está en dos catálogos, se usa el primero de la lista general.
-      const match = products.find(p => String(p.code || '').toUpperCase() === code);
+    for (const code of parsed.codes) {
+      // Si un código está en dos catálogos, se usa el que ya está en el catálogo o el primero de la lista general.
+      const candidates = products.filter(p => String(p.code || '').toUpperCase() === code);
+      const match = candidates.find(p => current.has(p.id)) || candidates[0];
       if (!match) { missing.push(code); continue; }
+      const colors = parsed.colors.get(code);
+      if (colors && colors.size) colorItems.push({ id: match.id, colors: [...colors] });
       if (current.has(match.id)) continue;
       builderIds.push(match.id);
       current.add(match.id);
@@ -796,9 +839,21 @@ function bindCatalogBuilder() {
     }
     renderBuilder();
     $('builderCodes').value = missing.join(' ');
-    showFlash(missing.length
-      ? `Agregados ${added}. No encontré: ${missing.join(', ')}`
-      : `Agregados ${added} productos.`, Boolean(missing.length));
+    let colorMsg = '';
+    if (colorItems.length) {
+      try {
+        const data = await api('/api/admin/products/available-colors', { method: 'POST', body: { items: colorItems } });
+        (data.products || []).forEach(upsertProduct);
+        colorMsg = ` Colores disponibles actualizados en ${data.updated} artículos.`;
+        if (data.addedColors?.length) colorMsg += ` Colores nuevos agregados: ${data.addedColors.join(', ')}.`;
+      } catch (err) {
+        colorMsg = ` No se pudieron guardar los colores: ${err.message}`;
+      }
+    }
+    const base = missing.length
+      ? `Agregados ${added}. No encontré: ${missing.join(', ')}.`
+      : `Agregados ${added} productos.`;
+    showFlash(`${base}${colorMsg} Acordate de guardar el catálogo.`, Boolean(missing.length));
   });
   $('builderAddAll').addEventListener('click', () => {
     const current = new Set(builderIds);

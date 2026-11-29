@@ -938,6 +938,7 @@ body.brasil-mode .topbar span:nth-child(2) { font-weight: 800; }
   height: 100%;
   object-fit: cover;
 }
+.editor-color-swatch { width: 100%; height: 100%; display: block; }
 .editor-color-empty {
   font-size: 10px;
   font-weight: 700;
@@ -2220,3 +2221,15 @@ button, input, select, textarea { font-family: var(--font); }
   .catalog-builder-foot .spacer { display: none; }
   .catalog-builder-foot #saveBuilderPdf { flex: 1 1 100% !important; }
 }
+
+/* Muestra del color real en los chips de color del detalle. */
+.choice-chip .chip-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin-right: 7px;
+  vertical-align: -1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15);
+}
+.choice-chip.active .chip-dot { box-shadow: 0 0 0 1.5px #fff; }
