@@ -541,6 +541,264 @@ async function loadLupohubStatus() {
   } catch {}
 }
 
+// ---- Catálogos propios: elegir productos y generar el PDF ----
+let customCatalogs = [];
+let builderId = '';
+let builderIds = [];
+
+function formatShortDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function customCatalogPdfHref(c, download = false) {
+  return `/api/admin/custom-catalogs/${encodeURIComponent(c.id)}/pdf${download ? '?download=1' : ''}`;
+}
+
+function renderCustomCatalogs() {
+  const body = $('customCatalogRows');
+  if (!body) return;
+  if (!customCatalogs.length) {
+    body.innerHTML = '<tr><td colspan="5" class="muted">Todavía no armaste ningún catálogo. Tocá “Nuevo catálogo” para empezar.</td></tr>';
+    return;
+  }
+  body.innerHTML = customCatalogs.map(c => `
+    <tr data-custom-catalog="${escapeHtml(c.id)}">
+      <td><b>${escapeHtml(c.name)}</b>${c.subtitle ? `<div class="muted" style="font-size:12px;">${escapeHtml(c.subtitle)}</div>` : ''}</td>
+      <td>${c.productCount || 0}</td>
+      <td>${c.priceListName ? escapeHtml(c.priceListName) : '<span class="muted">Sin precios</span>'}</td>
+      <td>${escapeHtml(formatShortDate(c.updatedAt))}</td>
+      <td>
+        <div class="custom-catalogs-actions">
+          <button class="btn btn-ghost" type="button" data-edit-custom="${escapeHtml(c.id)}">Editar productos</button>
+          ${c.productCount ? `<a class="btn btn-black" href="${escapeHtml(customCatalogPdfHref(c))}" target="_blank" rel="noopener">Ver PDF</a>
+          <a class="btn btn-ghost" href="${escapeHtml(customCatalogPdfHref(c, true))}">Descargar</a>` : '<span class="muted" style="align-self:center;">Sin productos</span>'}
+        </div>
+      </td>
+    </tr>`).join('');
+}
+
+async function refreshCustomCatalogs() {
+  customCatalogs = (await api('/api/admin/custom-catalogs')).catalogs || [];
+  renderCustomCatalogs();
+}
+
+function builderCatalogName(p) {
+  return p.inArgentina && p.argentinaCatalog ? p.argentinaCatalog : p.catalog;
+}
+
+function builderPool() {
+  const scope = $('builderScope').value;
+  if (scope === 'local') return products.filter(p => p.inArgentina);
+  if (scope === 'brasil') return products.filter(p => productOrigin(p) === 'brasil');
+  return products;
+}
+
+function fillBuilderCatalogFilter() {
+  const select = $('builderCatalogFilter');
+  const current = select.value;
+  const names = [...new Set(builderPool().map(builderCatalogName))]
+    .sort((a, b) => catalogLabel(a).localeCompare(catalogLabel(b), 'es'));
+  select.innerHTML = '<option value="">Todos los catálogos</option>' + names.map(n =>
+    `<option value="${escapeHtml(n)}">${escapeHtml(catalogLabel(n))}</option>`).join('');
+  if (names.includes(current)) select.value = current;
+}
+
+function builderFiltered() {
+  const q = normalizeText($('builderSearch').value);
+  const catalog = $('builderCatalogFilter').value;
+  return builderPool().filter(p => {
+    if (catalog && builderCatalogName(p) !== catalog) return false;
+    if (!q) return true;
+    const blob = normalizeText([p.code, p.name, translateText(p.name), catalogLabel(builderCatalogName(p)), p.category].join(' '));
+    return blob.includes(q);
+  }).sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true }));
+}
+
+function renderBuilderResults() {
+  const rows = builderFiltered();
+  const picked = new Set(builderIds);
+  $('builderResultCount').textContent = `${rows.length} ${rows.length === 1 ? 'producto' : 'productos'}`;
+  $('builderResults').innerHTML = rows.map(p => `
+    <button type="button" class="builder-card ${picked.has(p.id) ? 'on' : ''}" data-builder-toggle="${escapeHtml(p.id)}" aria-pressed="${picked.has(p.id)}">
+      <img loading="lazy" decoding="async" src="${escapeHtml(adminImage(p))}" alt="">
+      <span class="builder-card-check">✓</span>
+      <span class="builder-card-text"><b>${escapeHtml(p.code)}</b><span>${escapeHtml(translateText(p.name))}</span></span>
+    </button>`).join('') || '<div class="builder-empty">No hay productos con ese filtro.</div>';
+}
+
+function renderBuilderSelected() {
+  const byId = new Map(products.map(p => [p.id, p]));
+  const items = builderIds.map(id => byId.get(id)).filter(Boolean);
+  $('builderCount').textContent = `${items.length} ${items.length === 1 ? 'producto elegido' : 'productos elegidos'}`;
+  $('builderSelected').innerHTML = items.map((p, i) => `
+    <li data-selected="${escapeHtml(p.id)}">
+      <span class="num">${i + 1}</span>
+      <img loading="lazy" decoding="async" src="${escapeHtml(adminImage(p))}" alt="">
+      <span class="txt"><b>${escapeHtml(p.code)}</b><span>${escapeHtml(translateText(p.name))}</span></span>
+      <span class="ops">
+        <button type="button" data-move="-1" title="Subir" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" data-move="1" title="Bajar" ${i === items.length - 1 ? 'disabled' : ''}>↓</button>
+        <button type="button" data-unpick title="Sacar">✕</button>
+      </span>
+    </li>`).join('') || '<li class="builder-empty" style="display:block;">Tocá los productos de la izquierda para sumarlos.</li>';
+}
+
+function renderBuilder() {
+  renderBuilderResults();
+  renderBuilderSelected();
+}
+
+function openBuilder(catalog) {
+  builderId = catalog?.id || '';
+  builderIds = [...(catalog?.productIds || [])];
+  $('builderTitle').textContent = catalog ? 'Editar catálogo' : 'Nuevo catálogo';
+  $('builderName').value = catalog?.name || '';
+  $('builderSubtitle').value = catalog?.subtitle || '';
+  $('builderPriceList').innerHTML = '<option value="">Sin precios</option>' + lists.map(l =>
+    `<option value="${escapeHtml(l.id)}">Lista ${escapeHtml(l.name)}</option>`).join('');
+  $('builderPriceList').value = catalog?.priceListId || '';
+  $('builderSearch').value = '';
+  $('builderScope').value = 'local';
+  $('builderCatalogFilter').value = '';
+  $('deleteBuilderCatalog').hidden = !builderId;
+  fillBuilderCatalogFilter();
+  renderBuilder();
+  $('catalogBuilder').hidden = false;
+  document.body.style.overflow = 'hidden';
+  if (!catalog) setTimeout(() => $('builderName').focus(), 30);
+}
+
+function closeBuilder() {
+  $('catalogBuilder').hidden = true;
+  document.body.style.overflow = '';
+}
+
+async function saveBuilder() {
+  const name = $('builderName').value.trim();
+  if (!name) {
+    $('builderName').focus();
+    throw new Error('Poné un nombre para el catálogo.');
+  }
+  const body = {
+    name,
+    subtitle: $('builderSubtitle').value.trim(),
+    priceListId: $('builderPriceList').value,
+    productIds: builderIds
+  };
+  const res = builderId
+    ? await api(`/api/admin/custom-catalogs/${encodeURIComponent(builderId)}`, { method: 'PATCH', body })
+    : await api('/api/admin/custom-catalogs', { method: 'POST', body });
+  builderId = res.catalog.id;
+  $('builderTitle').textContent = 'Editar catálogo';
+  $('deleteBuilderCatalog').hidden = false;
+  await refreshCustomCatalogs();
+  return res.catalog;
+}
+
+function bindCatalogBuilder() {
+  $('newCustomCatalogBtn')?.addEventListener('click', () => openBuilder(null));
+  $('customCatalogRows')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-edit-custom]');
+    if (!btn) return;
+    const catalog = customCatalogs.find(c => c.id === btn.dataset.editCustom);
+    if (catalog) openBuilder(catalog);
+  });
+  $('closeBuilder').addEventListener('click', closeBuilder);
+  $('catalogBuilder').addEventListener('click', e => {
+    if (e.target.closest('[data-close-builder]')) closeBuilder();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('catalogBuilder').hidden) closeBuilder();
+  });
+  $('builderSearch').addEventListener('input', renderBuilderResults);
+  $('builderScope').addEventListener('change', () => {
+    $('builderCatalogFilter').value = '';
+    fillBuilderCatalogFilter();
+    renderBuilderResults();
+  });
+  $('builderCatalogFilter').addEventListener('change', renderBuilderResults);
+  $('builderResults').addEventListener('click', e => {
+    const card = e.target.closest('[data-builder-toggle]');
+    if (!card) return;
+    const id = card.dataset.builderToggle;
+    if (builderIds.includes(id)) builderIds = builderIds.filter(x => x !== id);
+    else builderIds.push(id);
+    const on = builderIds.includes(id);
+    card.classList.toggle('on', on);
+    card.setAttribute('aria-pressed', String(on));
+    renderBuilderSelected();
+  });
+  $('builderAddAll').addEventListener('click', () => {
+    const current = new Set(builderIds);
+    for (const p of builderFiltered()) {
+      if (!current.has(p.id)) builderIds.push(p.id);
+    }
+    renderBuilder();
+  });
+  $('builderClear').addEventListener('click', () => {
+    if (!builderIds.length) return;
+    if (!window.confirm('¿Sacar todos los productos de este catálogo?')) return;
+    builderIds = [];
+    renderBuilder();
+  });
+  $('builderSelected').addEventListener('click', e => {
+    const li = e.target.closest('[data-selected]');
+    if (!li) return;
+    const id = li.dataset.selected;
+    const idx = builderIds.indexOf(id);
+    if (idx < 0) return;
+    const move = e.target.closest('[data-move]');
+    if (move) {
+      const to = idx + Number(move.dataset.move);
+      if (to < 0 || to >= builderIds.length) return;
+      [builderIds[idx], builderIds[to]] = [builderIds[to], builderIds[idx]];
+      renderBuilderSelected();
+      return;
+    }
+    if (e.target.closest('[data-unpick]')) {
+      builderIds.splice(idx, 1);
+      renderBuilder();
+    }
+  });
+  $('saveBuilder').addEventListener('click', async () => {
+    try {
+      await saveBuilder();
+      showFlash('Catálogo guardado.');
+    } catch (err) { showFlash(err.message, true); }
+  });
+  $('saveBuilderPdf').addEventListener('click', async () => {
+    if (!builderIds.length) {
+      showFlash('Elegí al menos un producto para generar el PDF.', true);
+      return;
+    }
+    // Abrir la pestaña ya (en el click) para que el navegador no la bloquee.
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const catalog = await saveBuilder();
+      const href = customCatalogPdfHref(catalog);
+      if (tab) tab.location.href = href;
+      else window.location.href = href;
+      showFlash('Catálogo guardado. Generando el PDF…');
+    } catch (err) {
+      if (tab) tab.close();
+      showFlash(err.message, true);
+    }
+  });
+  $('deleteBuilderCatalog').addEventListener('click', async () => {
+    if (!builderId) return;
+    if (!window.confirm('¿Borrar este catálogo? Los productos no se tocan.')) return;
+    try {
+      await api(`/api/admin/custom-catalogs/${encodeURIComponent(builderId)}`, { method: 'DELETE' });
+      closeBuilder();
+      await refreshCustomCatalogs();
+      showFlash('Catálogo borrado.');
+    } catch (err) { showFlash(err.message, true); }
+  });
+}
+
 async function init() {
   const me = await api('/api/me');
   if (me.user.role !== 'admin') {
@@ -560,6 +818,8 @@ async function init() {
   loadLupohubStatus();
   renderProducts();
   renderCatalogs();
+  bindCatalogBuilder();
+  refreshCustomCatalogs().catch(err => showFlash(err.message, true));
 
   document.querySelectorAll('.admin-tabs [data-tab]').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
