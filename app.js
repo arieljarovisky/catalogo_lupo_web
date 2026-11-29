@@ -81,7 +81,7 @@ function assetUrl(src) {
   if (!value) return '';
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
   const path = value.startsWith('/') ? value : `/${value}`;
-  return path.includes('?') ? path : `${path}?v=6`;
+  return path.includes('?') ? path : `${path}?v=7`;
 }
 function colorPhoto(c) {
   return assetUrl(c && c.image);
@@ -92,8 +92,9 @@ function colorMainPhoto(c) {
   if (c.hasCustomImage) return colorPhoto(c);
   const img = String(c.image || '');
   if (!img) return '';
-  // Chips de color extraídos del PDF de pijamas (~cuadrados chicos).
-  if (/\/colors\/lupo-pijamas-/i.test(img)) return '';
+  // Los "colores" sacados de los PDF de Brasil (assets/colors/lupo-*) son recortes de la grilla de
+  // muestras, no fotos del producto: en el modal se queda la foto principal.
+  if (/\/colors\/lupo-/i.test(img)) return '';
   return colorPhoto(c);
 }
 function isPublicMode() {

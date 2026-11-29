@@ -544,7 +544,7 @@ function parseStockMap(raw, product) {
   if (raw == null) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) return null;
   const sizes = new Set(sizesFromValue(product?.sizes));
-  const colors = product ? resolvedColors(product).map(c => String(c.code || '').trim()).filter(Boolean) : [];
+  const colors = product ? resolvedColors(product, { includeHidden: true }).map(c => String(c.code || '').trim()).filter(Boolean) : [];
   const colorSet = new Set(colors.length ? colors : ['-']);
   const cleaned = {};
   for (const [key, value] of Object.entries(raw)) {
@@ -581,6 +581,16 @@ function setMeta(id, patch) {
     const cleanedColors = sanitizeExtraColors(current.extraColors, product);
     if (cleanedColors.length) current.extraColors = cleanedColors;
     else delete current.extraColors;
+  }
+  if (Array.isArray(current.hiddenColors)) {
+    const known = new Set(product ? resolvedColors(product, { includeHidden: true }).map(c => String(c.code)) : []);
+    const cleaned = [...new Set(current.hiddenColors.map(c => String(c || '').trim()))]
+      .filter(code => code && (!product || known.has(code)))
+      .slice(0, 200);
+    if (cleaned.length) current.hiddenColors = cleaned;
+    else delete current.hiddenColors;
+  } else {
+    delete current.hiddenColors;
   }
   if (current.colorImages && typeof current.colorImages === 'object') {
     const cleaned = {};
@@ -661,8 +671,23 @@ function colorCodeFromName(name, taken) {
   return code;
 }
 
-function resolvedColors(p) {
+/**
+ * Colores del producto. Por defecto solo los disponibles: el admin puede desmarcar colores
+ * que no tiene (meta.hiddenColors) y esos no se muestran en el catálogo ni en los PDF.
+ * Con includeHidden: true vuelven todos, cada uno con `available`.
+ */
+function resolvedColors(p, { includeHidden = false } = {}) {
   if (!p) return [];
+  const all = allResolvedColors(p);
+  const hidden = new Set(Array.isArray(getMeta(p.id).hiddenColors) ? getMeta(p.id).hiddenColors.map(String) : []);
+  const marked = all.map(c => ({ ...c, available: !hidden.has(String(c.code)) }));
+  if (includeHidden) return marked;
+  const visible = marked.filter(c => c.available);
+  // Si quedaran todos desmarcados se muestran todos, para no dejar el producto sin colores por error.
+  return visible.length ? visible : marked;
+}
+
+function allResolvedColors(p) {
   const meta = getMeta(p.id);
   const overrides = meta.colorImages || {};
   const base = (p.colors || []).map(c => {
@@ -690,7 +715,7 @@ function resolvedColors(p) {
 }
 
 function findProductColor(p, code) {
-  return resolvedColors(p).find(c => String(c.code) === String(code)) || null;
+  return resolvedColors(p, { includeHidden: true }).find(c => String(c.code) === String(code)) || null;
 }
 
 function setColorImage(id, colorCode, imagePath) {
@@ -855,7 +880,7 @@ function productAdminView(p) {
     image: resolvedImage(p),
     originalImage: p.image,
     hasCustomImage: Boolean(meta.image),
-    colors: resolvedColors(p),
+    colors: resolvedColors(p, { includeHidden: true }),
     sizes: p.sizes || '',
     stock: meta.stock && typeof meta.stock === 'object' ? meta.stock : {},
     showStock: meta.showStock !== false,
@@ -1988,6 +2013,10 @@ app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'showStock')) {
     patch.showStock = req.body.showStock !== false;
   }
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, 'hiddenColors')) {
+    if (!Array.isArray(req.body.hiddenColors)) return res.status(400).json({ error: 'Colores inválidos' });
+    patch.hiddenColors = req.body.hiddenColors;
+  }
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'stock')) {
     const stock = parseStockMap(req.body.stock, p);
     if (stock === null) return res.status(400).json({ error: 'Stock inválido' });
@@ -2053,7 +2082,7 @@ app.post('/api/admin/products/:id/colors', requireAdmin, async (req, res) => {
     }
     const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!name) return res.status(400).json({ error: 'Ingresá el nombre del color.' });
-    const existing = resolvedColors(p);
+    const existing = resolvedColors(p, { includeHidden: true });
     const sameName = existing.some(c => foldColorName(c.name) === foldColorName(name));
     if (sameName) return res.status(400).json({ error: 'Ese color ya está en el producto.' });
     const taken = new Set(existing.map(c => String(c.code || '')));
