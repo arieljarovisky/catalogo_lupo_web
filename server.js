@@ -18,7 +18,11 @@ const {
   insertPgUser,
   updatePgUser,
   deletePgUser,
-  reassignPgUsersList
+  reassignPgUsersList,
+  savePgChanges,
+  savePgFile,
+  readPgFile,
+  deletePgFile
 } = require('./lib/db-postgres');
 const { buildXlsx } = require('./lib/xlsx');
 const { buildCatalogPdf } = require('./lib/catalog-pdf');
@@ -370,12 +374,16 @@ async function loadDb() {
   return data;
 }
 
-async function saveDb(data) {
+/**
+ * Guarda la base. Con Postgres, `changes` dice qué se modificó (ver savePgChanges) y solo
+ * eso se escribe: nunca se reescribe la base entera desde la copia en memoria de esta instancia.
+ */
+async function saveDb(data, changes) {
   db = data;
   try {
     if (USE_PG) {
-      await savePgDb(data);
-      dbLoadedAt = Date.now();
+      if (!changes) throw new Error('saveDb sin cambios indicados: no se guarda la base completa en Postgres.');
+      await savePgChanges(data, changes);
       return;
     }
     if (USE_REMOTE_DB) {
@@ -710,6 +718,16 @@ async function saveDataUrl(productId, dataUrl, suffix = '') {
   const safeSuffix = String(suffix || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
   const filename = `${safeId}${safeSuffix ? `-${safeSuffix}` : ''}-${Date.now()}.${ext}`;
 
+  if (USE_PG) {
+    // En Vercel el disco es temporal: la foto se guarda en Postgres y se sirve desde ahí.
+    try {
+      await savePgFile({ name: filename, kind: 'upload', contentType, data: buf });
+    } catch (err) {
+      return { error: `No se pudo guardar la imagen: ${err.message}` };
+    }
+    return { path: `/assets/uploads/${filename}` };
+  }
+
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   const abs = path.join(UPLOADS_DIR, filename);
   try {
@@ -727,6 +745,9 @@ async function deleteUpload(relPath) {
   const normalized = rel.replace(/^\//, '');
   if (!normalized.startsWith('assets/uploads/')) return;
   const filename = path.basename(normalized);
+  if (USE_PG) {
+    try { await deletePgFile(filename); } catch (err) { console.warn('No se pudo borrar la imagen:', err.message); }
+  }
   const abs = path.join(UPLOADS_DIR, filename);
   if (abs.startsWith(UPLOADS_DIR) && fs.existsSync(abs)) {
     try { fs.unlinkSync(abs); } catch {}
@@ -734,9 +755,19 @@ async function deleteUpload(relPath) {
 }
 
 async function persistOrder(token, filename, content) {
-  fs.mkdirSync(ORDERS_DIR, { recursive: true });
   const buffer = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8');
   const ext = Buffer.isBuffer(content) ? 'xlsx' : 'xls';
+  if (USE_PG) {
+    await savePgFile({
+      name: `order-${token}`,
+      kind: 'order',
+      contentType: ext === 'xlsx' ? XLSX_MIME : 'application/vnd.ms-excel; charset=utf-8',
+      filename: filename || `pedido-lupo.${ext}`,
+      data: buffer
+    });
+    return;
+  }
+  fs.mkdirSync(ORDERS_DIR, { recursive: true });
   fs.writeFileSync(path.join(ORDERS_DIR, `${token}.${ext}`), buffer);
   fs.writeFileSync(
     path.join(ORDERS_DIR, `${token}.meta.json`),
@@ -745,6 +776,12 @@ async function persistOrder(token, filename, content) {
 }
 
 async function readOrder(token) {
+  if (USE_PG) {
+    const file = await readPgFile(`order-${token}`);
+    if (file) {
+      return { token, filename: file.filename || 'pedido-lupo.xlsx', content: file.data, mime: file.contentType };
+    }
+  }
   const metaPath = path.join(ORDERS_DIR, `${token}.meta.json`);
   let meta = null;
   if (fs.existsSync(metaPath)) {
@@ -778,11 +815,14 @@ function parseBadge(raw) {
 }
 
 function clearLabelFromProducts(labelId) {
+  const touched = [];
   for (const id of Object.keys(db.productMeta || {})) {
     if (db.productMeta[id]?.badge === labelId) {
       setMeta(id, { badge: '', badgeText: '' });
+      touched.push(id);
     }
   }
+  return touched;
 }
 
 function parseBadgeText(raw) {
@@ -1164,6 +1204,20 @@ const staticImageHeaders = {
 };
 app.use('/orders', express.static(path.join(ROOT, 'orders')));
 app.use('/assets/uploads', express.static(UPLOADS_DIR, staticImageHeaders));
+if (USE_PG) {
+  app.get('/assets/uploads/:name', async (req, res, next) => {
+    try {
+      const name = path.basename(String(req.params.name || ''));
+      const file = await readPgFile(name);
+      if (!file || file.kind !== 'upload') return next();
+      res.setHeader('Content-Type', file.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+      res.send(file.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+}
 app.use('/assets', express.static(path.join(ROOT, 'assets'), staticImageHeaders));
 app.use('/pdfs', express.static(path.join(ROOT, 'pdfs'), { maxAge: '7d' }));
 app.use('/js', express.static(path.join(ROOT, 'js'), { maxAge: '1d' }));
@@ -1258,7 +1312,7 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
   }
   db.settings = db.settings || {};
   db.settings.whatsappNumber = digits;
-  await saveDb(db);
+  await saveDb(db, { kv: ['settings'] });
   res.json({ whatsappNumber: db.settings.whatsappNumber });
 });
 
@@ -1275,7 +1329,7 @@ app.post('/api/admin/labels', requireAdmin, async (req, res) => {
   const id = slugLabelId(name);
   const label = { id, name, color, promoTab: Boolean(req.body?.promoTab) };
   db.customLabels.push(label);
-  await saveDb(db);
+  await saveDb(db, { kv: ['customLabels'] });
   res.json({ label, labels: db.customLabels });
 });
 
@@ -1293,7 +1347,7 @@ app.patch('/api/admin/labels/:id', requireAdmin, async (req, res) => {
     label.color = color;
   }
   if (req.body?.promoTab != null) label.promoTab = Boolean(req.body.promoTab);
-  await saveDb(db);
+  await saveDb(db, { kv: ['customLabels'] });
   res.json({ label, labels: db.customLabels });
 });
 
@@ -1302,8 +1356,8 @@ app.delete('/api/admin/labels/:id', requireAdmin, async (req, res) => {
   if (!labelById(id)) return res.status(404).json({ error: 'Etiqueta no encontrada' });
   db.customLabels = (db.customLabels || []).filter(l => l.id !== id);
   if (!db.customLabels.length) db.customLabels = defaultCustomLabels();
-  clearLabelFromProducts(id);
-  await saveDb(db);
+  const touched = clearLabelFromProducts(id);
+  await saveDb(db, { kv: ['customLabels'], meta: touched });
   res.json({ labels: db.customLabels });
 });
 
@@ -1738,7 +1792,7 @@ app.post('/api/admin/custom-catalogs', requireAdmin, async (req, res) => {
   if (error) return res.status(400).json({ error });
   catalog.updatedAt = catalog.createdAt;
   db.customCatalogs = [...(db.customCatalogs || []), catalog];
-  await saveDb(db);
+  await saveDb(db, { kv: ['customCatalogs'] });
   res.json({ catalog: customCatalogView(catalog) });
 });
 
@@ -1750,7 +1804,7 @@ app.patch('/api/admin/custom-catalogs/:id', requireAdmin, async (req, res) => {
   if (error) return res.status(400).json({ error });
   draft.updatedAt = new Date().toISOString();
   Object.assign(catalog, draft);
-  await saveDb(db);
+  await saveDb(db, { kv: ['customCatalogs'] });
   res.json({ catalog: customCatalogView(catalog) });
 });
 
@@ -1758,7 +1812,7 @@ app.delete('/api/admin/custom-catalogs/:id', requireAdmin, async (req, res) => {
   const before = (db.customCatalogs || []).length;
   db.customCatalogs = (db.customCatalogs || []).filter(c => c.id !== req.params.id);
   if (db.customCatalogs.length === before) return res.status(404).json({ error: 'Catálogo no encontrado.' });
-  await saveDb(db);
+  await saveDb(db, { kv: ['customCatalogs'] });
   res.json({ ok: true });
 });
 
@@ -1800,6 +1854,12 @@ function pdfImageLoader(req) {
     for (const abs of candidates) {
       try {
         if (fs.existsSync(abs)) return fs.readFileSync(abs);
+      } catch {}
+    }
+    if (USE_PG && rel.startsWith('assets/uploads/')) {
+      try {
+        const file = await readPgFile(path.basename(rel));
+        if (file) return file.data;
       } catch {}
     }
     return fetchImageBuffer(`${origin}/${encodeURI(rel)}`, cookie ? { cookie } : {});
@@ -1863,7 +1923,7 @@ app.patch('/api/admin/products/visibility', requireAdmin, async (req, res) => {
   if (published) valid.forEach(id => current.add(id));
   else valid.forEach(id => current.delete(id));
   db.publishedIds = PRODUCTS.map(p => p.id).filter(id => current.has(id));
-  await saveDb(db);
+  await saveDb(db, { kv: ['publishedIds'] });
   res.json({ publishedCount: db.publishedIds.length });
 });
 
@@ -1876,7 +1936,7 @@ app.patch('/api/admin/products/badges', requireAdmin, async (req, res) => {
     if (!PRODUCT_BY_ID.has(id)) continue;
     setMeta(id, { badge, badgeText: badge ? badgeText : '' });
   }
-  await saveDb(db);
+  await saveDb(db, { meta: ids.filter(id => PRODUCT_BY_ID.has(id)) });
   res.json({ ok: true });
 });
 
@@ -1900,7 +1960,7 @@ app.patch('/api/admin/products/argentina', requireAdmin, async (req, res) => {
     const drop = new Set(removed);
     db.publishedIds = db.publishedIds.filter(id => !drop.has(id));
   }
-  await saveDb(db);
+  await saveDb(db, { kv: ['publishedIds'], meta: updated.map(p => p.id) });
   res.json({ products: updated, catalog });
 });
 
@@ -1950,7 +2010,7 @@ app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
     else current.delete(p.id);
     db.publishedIds = PRODUCTS.map(item => item.id).filter(id => current.has(id));
   }
-  await saveDb(db);
+  await saveDb(db, { kv: ['publishedIds'], meta: [p.id] });
   res.json({ product: productAdminView(p) });
 });
 
@@ -1962,7 +2022,7 @@ app.post('/api/admin/products/:id/image', requireAdmin, async (req, res) => {
     if (saved.error) return res.status(400).json({ error: saved.error });
     await deleteUpload(getMeta(p.id).image);
     setMeta(p.id, { image: saved.path });
-    await saveDb(db);
+    await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
     console.error('POST product image', err);
@@ -1976,7 +2036,7 @@ app.delete('/api/admin/products/:id/image', requireAdmin, async (req, res) => {
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     await deleteUpload(getMeta(p.id).image);
     setMeta(p.id, { image: '' });
-    await saveDb(db);
+    await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
     console.error('DELETE product image', err);
@@ -2000,7 +2060,7 @@ app.post('/api/admin/products/:id/colors', requireAdmin, async (req, res) => {
     const code = colorCodeFromName(name, taken);
     const extraColors = sanitizeExtraColors([...(getMeta(p.id).extraColors || []), { code, name }], p);
     setMeta(p.id, { extraColors });
-    await saveDb(db);
+    await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
     console.error('POST product color', err);
@@ -2028,7 +2088,7 @@ app.delete('/api/admin/products/:id/colors/:code', requireAdmin, async (req, res
       extraColors: extras.filter(c => String(c.code) !== code),
       stock
     });
-    await saveDb(db);
+    await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
     console.error('DELETE product color', err);
@@ -2048,7 +2108,7 @@ app.post('/api/admin/products/:id/colors/:code/image', requireAdmin, async (req,
     const prev = (getMeta(p.id).colorImages || {})[code];
     await deleteUpload(prev);
     setColorImage(p.id, code, saved.path);
-    await saveDb(db);
+    await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
     console.error('POST color image', err);
@@ -2066,7 +2126,7 @@ app.delete('/api/admin/products/:id/colors/:code/image', requireAdmin, async (re
     const prev = (getMeta(p.id).colorImages || {})[code];
     await deleteUpload(prev);
     setColorImage(p.id, code, '');
-    await saveDb(db);
+    await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });
   } catch (err) {
     console.error('DELETE color image', err);
@@ -2101,7 +2161,7 @@ app.post('/api/admin/lists', requireAdmin, async (req, res) => {
   if (!name) return res.status(400).json({ error: 'El nombre es obligatorio' });
   const list = { id: uid(), name, prices: {} };
   db.priceLists.push(list);
-  await saveDb(db);
+  await saveDb(db, { lists: true });
   res.json({ list: { id: list.id, name: list.name, pricedCount: 0 } });
 });
 
@@ -2111,7 +2171,7 @@ app.patch('/api/admin/lists/:id', requireAdmin, async (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'El nombre es obligatorio' });
   list.name = name;
-  await saveDb(db);
+  await saveDb(db, { lists: true });
   res.json({ list: { id: list.id, name: list.name } });
 });
 
@@ -2127,7 +2187,7 @@ app.delete('/api/admin/lists/:id', requireAdmin, async (req, res) => {
   });
   if (USE_PG) await reassignPgUsersList(req.params.id, fallback.id);
   db.priceLists.splice(index, 1);
-  await saveDb(db);
+  await saveDb(db, { deleteLists: [req.params.id], lists: true });
   res.json({ ok: true });
 });
 
@@ -2136,13 +2196,15 @@ app.patch('/api/admin/lists/:id/prices', requireAdmin, async (req, res) => {
   if (!list) return res.status(404).json({ error: 'Lista no encontrada' });
   if (!list.prices) list.prices = {};
   const incoming = req.body?.prices && typeof req.body.prices === 'object' ? req.body.prices : {};
+  const changed = {};
   for (const [productId, value] of Object.entries(incoming)) {
     if (!PRODUCT_BY_ID.has(productId)) continue;
     const price = parseArs(value);
     if (price == null) delete list.prices[productId];
     else list.prices[productId] = price;
+    changed[productId] = price == null ? null : price;
   }
-  await saveDb(db);
+  await saveDb(db, { prices: { [list.id]: changed } });
   res.json({
     pricedCount: Object.values(list.prices).filter(v => Number.isFinite(v)).length
   });
