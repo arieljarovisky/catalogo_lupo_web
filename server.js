@@ -11,7 +11,15 @@ const {
   fetchRemoteDb,
   saveRemoteDb
 } = require('./lib/db-remote');
-const { USE_PG, fetchPgDb, savePgDb } = require('./lib/db-postgres');
+const {
+  USE_PG,
+  fetchPgDb,
+  savePgDb,
+  insertPgUser,
+  updatePgUser,
+  deletePgUser,
+  reassignPgUsersList
+} = require('./lib/db-postgres');
 const { buildXlsx } = require('./lib/xlsx');
 const { buildCatalogPdf } = require('./lib/catalog-pdf');
 const {
@@ -326,7 +334,7 @@ async function loadDbFromPg() {
     }
   }
   const data = normalizeDb(source || loadDbFromFile());
-  await savePgDb(data);
+  await savePgDb(data, { withUsers: true });
   console.log(`Base Postgres inicializada desde ${source ? 'db.json remoto' : 'db.json local'}.`);
   return data;
 }
@@ -437,25 +445,37 @@ function sendGzipJson(req, res, payload) {
 // tiene más de unos segundos, así los cambios del admin se ven en todas.
 const DB_REFRESH_MS = Number(process.env.DB_REFRESH_MS) || 5000;
 let refreshing = null;
-async function refreshDbIfStale() {
-  if (!USE_PG || Date.now() - dbLoadedAt < DB_REFRESH_MS) return;
+async function refreshDbIfStale(force = false) {
+  if (!USE_PG) return;
+  if (!force && Date.now() - dbLoadedAt < DB_REFRESH_MS) return;
   if (!refreshing) {
     refreshing = fetchPgDb()
       .then(stored => {
         if (stored) db = normalizeDb(stored);
         dbLoadedAt = Date.now();
       })
-      .catch(err => console.warn('No se pudo refrescar la base:', err.message))
       .finally(() => { refreshing = null; });
   }
-  await refreshing;
+  try {
+    await refreshing;
+  } catch (err) {
+    // Para leer alcanza con la copia que ya tenemos; para escribir no:
+    // guardar desde una copia vieja pisaría lo que cambió otra instancia.
+    if (force) throw err;
+    console.warn('No se pudo refrescar la base:', err.message);
+  }
+}
+
+/** Requests que modifican datos: siempre trabajan sobre la base recién leída. */
+function isWriteRequest(req) {
+  return req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
 }
 
 async function ensureDb(req, res, next) {
   if (isStaticAssetPath(req.path)) return next();
   try {
     await dbReadyPromise();
-    await refreshDbIfStale();
+    await refreshDbIfStale(isWriteRequest(req));
     next();
   } catch (err) {
     console.error(err);
@@ -2069,6 +2089,7 @@ app.delete('/api/admin/lists/:id', requireAdmin, async (req, res) => {
   db.users.forEach(user => {
     if (user.priceListId === req.params.id) user.priceListId = fallback.id;
   });
+  if (USE_PG) await reassignPgUsersList(req.params.id, fallback.id);
   db.priceLists.splice(index, 1);
   await saveDb(db);
   res.json({ ok: true });
@@ -2125,8 +2146,13 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
     discountPercent: parseDiscountPercent(req.body?.discountPercent),
     showStock: req.body?.showStock === true
   };
-  db.users.push(user);
-  await saveDb(db);
+  if (USE_PG) {
+    await insertPgUser(user);
+    db.users.push(user);
+  } else {
+    db.users.push(user);
+    await saveDb(db);
+  }
   res.json({ user: publicUser(user) });
 });
 
@@ -2161,7 +2187,8 @@ app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
     if (password.length < 4) return res.status(400).json({ error: 'La contraseña es demasiado corta' });
     user.passwordHash = hashPassword(password);
   }
-  await saveDb(db);
+  if (USE_PG) await updatePgUser(user);
+  else await saveDb(db);
   res.json({ user: publicUser(user) });
 });
 
@@ -2178,8 +2205,9 @@ app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Tiene que quedar al menos un administrador' });
     }
   }
+  if (USE_PG) await deletePgUser(user.id);
   db.users.splice(index, 1);
-  await saveDb(db);
+  if (!USE_PG) await saveDb(db);
   res.json({ ok: true });
 });
 
