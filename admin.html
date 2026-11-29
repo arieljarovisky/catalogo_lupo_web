@@ -283,6 +283,30 @@
         </div>
         <button class="btn btn-black" type="submit">Guardar WhatsApp</button>
       </form>
+
+      <form id="botForm" class="list-form" style="grid-template-columns: 1fr 1fr auto; margin-top:24px;">
+        <div class="field" style="grid-column: 1 / -1;">
+          <h3 style="margin:0 0 4px;">Bot de WhatsApp: usuarios mayoristas automáticos</h3>
+          <p class="muted" style="margin:0;font-size:13px;">Cuando un mayorista acepta las condiciones en el chat del bot, el bot le crea un usuario en este catálogo y le manda usuario y contraseña. La lista de precios depende de dónde es.</p>
+        </div>
+        <div class="field">
+          <label for="botListAmba">Lista para AMBA (CABA y GBA)</label>
+          <select id="botListAmba"></select>
+        </div>
+        <div class="field">
+          <label for="botListInterior">Lista para el Interior</label>
+          <select id="botListInterior"></select>
+        </div>
+        <button class="btn btn-black" type="submit">Guardar listas</button>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="botKey">Clave para el bot</label>
+          <div style="display:flex;gap:8px;">
+            <input id="botKey" readonly style="flex:1;font-family:monospace;">
+            <button class="btn" type="button" id="copyBotKey">Copiar</button>
+          </div>
+          <p class="muted" id="botKeyHelp" style="margin:6px 0 0;font-size:12px;">Pegala en Railway → proyecto lupo-whatsapp-bot → servicio whatsapp-bot → Variables, con el nombre <b>CATALOG_BOT_KEY</b>. No la compartas.</p>
+        </div>
+      </form>
     </section>
   </main>
 
