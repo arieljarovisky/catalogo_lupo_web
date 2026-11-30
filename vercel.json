@@ -20,6 +20,10 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
     },
     {
+      "source": "/landing.css",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    },
+    {
       "source": "/app.js",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
     }
@@ -33,6 +37,7 @@
     { "source": "/brasil", "destination": "/api" },
     { "source": "/admin", "destination": "/api" },
     { "source": "/login", "destination": "/api" },
+    { "source": "/catalogo", "destination": "/api" },
     { "source": "/producto/:slug", "destination": "/api" },
     { "source": "/sitemap.xml", "destination": "/api" },
     { "source": "/robots.txt", "destination": "/api" },
@@ -40,7 +45,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{data.js,db.json,*-prices.json,catalogs.json,index.html,admin.html,login.html,pedido-brasil.html,styles.css,app.js,logo.svg,favicon.ico,js/**,lib/**,node_modules/pdfkit/js/data/**,orders/**}",
+      "includeFiles": "{data.js,db.json,*-prices.json,catalogs.json,index.html,landing.html,admin.html,login.html,pedido-brasil.html,styles.css,app.js,logo.svg,favicon.ico,js/**,lib/**,node_modules/pdfkit/js/data/**,orders/**}",
       "excludeFiles": "{pdfs,tmp_pdf_text}/**",
       "maxDuration": 60
     }

@@ -398,6 +398,23 @@ function selectCatalog(catalogName) {
   syncState();
   render();
 }
+// Links de la landing: /catalogo?catalogo=lenceria abre el catálogo ya filtrado.
+const CATALOG_PARAM_ALIASES = { deportivo: ['deportivo', 'sport', 'deporte'], boxers: ['boxers', 'boxer', 'slips'] };
+function applyCatalogParam(catalogs) {
+  if (brasilMode) return;
+  const raw = new URLSearchParams(location.search).get('catalogo');
+  if (!raw) return;
+  const term = normalizeText(raw);
+  const terms = CATALOG_PARAM_ALIASES[term] || [term];
+  const names = catalogs.map(c => c.catalog);
+  const match = terms.map(t => names.find(n => normalizeText(n).includes(t) || normalizeText(catalogLabel(n)).includes(t))).find(Boolean);
+  if (match) {
+    state.promos = false;
+    $('catalogFilter').value = match;
+    setActiveCatalog(match);
+    syncState();
+  }
+}
 function inCustomCatalog(p, name) {
   return Boolean(p.customCatalogs && Object.prototype.hasOwnProperty.call(p.customCatalogs, name));
 }
@@ -921,6 +938,7 @@ async function init() {
     else closeModal();
   });
   setCatalogStatus('');
+  applyCatalogParam(catalog.catalogs || []);
   render();
   // Entró por la página de un producto (/producto/...): se abre su ficha.
   if (window.LUPO_PRODUCT_ID && !brasilMode) openModal(window.LUPO_PRODUCT_ID);
@@ -1411,7 +1429,7 @@ function closeModal() {
   $('modal').classList.remove('open');
   modalProduct = null;
   if (wasOpen && !brasilMode && location.pathname.startsWith('/producto/')) {
-    try { history.replaceState(null, '', '/'); } catch {}
+    try { history.replaceState(null, '', '/catalogo'); } catch {}
     document.title = productPageTitle.saved || 'Catálogo mayorista Lupo 2026 | Ropa interior, lencería y medias';
   }
 }

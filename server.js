@@ -1371,6 +1371,10 @@ app.get('/styles.css', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(path.join(ROOT, 'styles.css'));
 });
+app.get('/landing.css', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(path.join(ROOT, 'landing.css'));
+});
 app.get('/app.js', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(path.join(ROOT, 'app.js'));
@@ -1390,8 +1394,16 @@ app.get('/login', (req, res) => {
   if (user) return res.redirect(user.role === 'admin' ? '/admin' : '/');
   res.sendFile(path.join(ROOT, 'login.html'));
 });
-// El catálogo es público: cualquiera lo ve, pero los precios solo con usuario.
+// Portada: quien no tiene usuario ve la landing de la marca; los clientes van directo al catálogo.
 app.get('/', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  if (seo.isPreviewHost(req)) res.setHeader('X-Robots-Tag', 'noindex');
+  const opts = { base: seo.siteBaseUrl(req, IS_VERCEL), noindex: seo.isPreviewHost(req) };
+  if (getSessionUser(req)) return res.type('html').send(seo.renderHome(opts));
+  res.type('html').send(seo.renderLanding(opts));
+});
+// El catálogo es público: cualquiera lo ve, pero los precios solo con usuario.
+app.get('/catalogo', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   if (seo.isPreviewHost(req)) res.setHeader('X-Robots-Tag', 'noindex');
   res.type('html').send(seo.renderHome({ base: seo.siteBaseUrl(req, IS_VERCEL), noindex: seo.isPreviewHost(req) }));

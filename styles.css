@@ -2337,3 +2337,18 @@ button, input, select, textarea { font-family: var(--font); }
 .cart-iva-note { margin: 4px 0 0; padding: 8px 10px; background: #fff8e1; color: #5c4a12; font-size: 13px; font-weight: 600; }
 .order-dock span.min-missing { color: #c62828; font-weight: 600; }
 .cart-import[hidden] { display: none !important; }
+
+/* Franja de acceso del catálogo público (la presentación de la marca está en la landing). */
+.access-strip { background: var(--soft); border-bottom: 1px solid var(--line); }
+.access-strip[hidden] { display: none; }
+.access-strip-inner { max-width: 1280px; margin: 0 auto; padding: 14px 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.access-strip-inner p { margin: 0; font-size: 14px; color: #555; }
+.access-strip-inner strong { color: var(--ink); font-weight: 600; }
+.access-strip-actions { display: flex; gap: 10px; }
+.access-strip-actions .btn { padding: 10px 16px; font-size: 12px; }
+@media (max-width: 640px) {
+  .access-strip-inner { padding: 12px 16px; }
+  .access-strip-inner span { display: none; }
+  .access-strip-actions { width: 100%; }
+  .access-strip-actions .btn { flex: 1; }
+}
