@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="preload" as="image" href="/assets/landing/hero-lenceria.webp">
-  <link rel="stylesheet" href="/landing.css?v=4">
+  <link rel="stylesheet" href="/landing.css?v=5">
 </head>
 <body>
   <div class="lp-topbar" aria-label="Información">
@@ -54,7 +54,7 @@
         <p class="lp-hero-login">¿Ya sos cliente? <a href="/login">Ingresá para ver tus precios</a></p>
       </div>
       <div class="lp-hero-media">
-        <img src="/assets/landing/hero-lenceria.webp" alt="Modelos con corpiños y bombachas Lupo" width="1100" height="1375">
+        <img src="/assets/landing/hero-lenceria.webp" alt="Modelos con corpiños y bombachas Lupo" width="1152" height="1440">
         <div class="lp-hero-tag">
           <b>Lencería y corsetería</b>
           <span>Colección 2026</span>
@@ -75,24 +75,24 @@
         <h2>Todo lo que tu cliente busca, en una sola marca</h2>
       </div>
       <div class="lp-cats">
-        <a class="lp-cat lp-cat-wide" href="/catalogo?catalogo=lenceria">
-          <img src="/assets/landing/cat-lenceria.webp" alt="Lencería Lupo" loading="lazy" width="800" height="1000">
+        <a class="lp-cat" href="/catalogo?catalogo=lenceria">
+          <img src="/assets/landing/cat-lenceria.webp" alt="Lencería Lupo" loading="lazy" width="800" height="1200">
           <span class="lp-cat-label"><b>Lencería</b><small>Corpiños, bombachas y modeladores</small></span>
         </a>
         <a class="lp-cat" href="/catalogo?catalogo=boxers">
-          <img src="/assets/landing/cat-boxers.webp" alt="Bóxers Lupo" loading="lazy" width="800" height="1000">
+          <img src="/assets/landing/cat-boxers.webp" alt="Bóxers Lupo" loading="lazy" width="800" height="1200">
           <span class="lp-cat-label"><b>Boxers y slips</b><small>Sin costura, algodón y bambú</small></span>
         </a>
         <a class="lp-cat" href="/catalogo?catalogo=medias">
-          <img src="/assets/landing/cat-medias.webp" alt="Medias Lupo" loading="lazy" width="800" height="1000">
+          <img src="/assets/landing/cat-medias.webp" alt="Medias Lupo" loading="lazy" width="800" height="1200">
           <span class="lp-cat-label"><b>Medias</b><small>Hombre, mujer y deportivas</small></span>
         </a>
         <a class="lp-cat" href="/catalogo?catalogo=deportivo">
-          <img src="/assets/landing/cat-deportivo.webp" alt="Ropa deportiva Lupo" loading="lazy" width="800" height="1000">
+          <img src="/assets/landing/cat-deportivo.webp" alt="Ropa deportiva Lupo" loading="lazy" width="800" height="1200">
           <span class="lp-cat-label"><b>Deportivo</b><small>Tops, calzas y conjuntos</small></span>
         </a>
         <a class="lp-cat" href="/catalogo?catalogo=pijamas">
-          <img src="/assets/landing/cat-pijamas.webp" alt="Pijamas Lupo" loading="lazy" width="800" height="1000">
+          <img src="/assets/landing/cat-pijamas.webp" alt="Pijamas Lupo" loading="lazy" width="800" height="1200">
           <span class="lp-cat-label"><b>Pijamas</b><small>Invierno y verano, toda la familia</small></span>
         </a>
       </div>
@@ -103,14 +103,14 @@
       <div class="lp-video-inner">
         <div class="lp-video-copy">
           <p class="lp-eyebrow lp-eyebrow-light">La marca</p>
-          <h2>Tecnología sin costura, hecha para moverse</h2>
-          <p>Lupo desarrolla prendas sin costura, con fibras que respiran y se adaptan al cuerpo. Calidad que tus clientes reconocen y vuelven a comprar.</p>
+          <h2>Calidad que se nota, para toda la familia</h2>
+          <p>Prendas Lupo para el día a día: telas suaves, tecnología sin costura y talles para todos. Calidad que tus clientes reconocen y vuelven a comprar.</p>
           <a class="lp-btn lp-btn-white" href="https://www.instagram.com/lupoargentina/" target="_blank" rel="noopener">Seguinos en Instagram</a>
         </div>
         <div class="lp-video-frame" id="lpVideoFrame">
           <!-- Para mostrar un video real, poné su URL (mp4) en data-video-src: reemplaza la foto por el video. -->
           <div class="lp-video-placeholder" data-video-src="">
-            <img src="/assets/landing/band-boxers.webp" alt="Bóxer Lupo sin costura" loading="lazy">
+            <img src="/assets/landing/band-marca.webp" alt="Madre e hija con pijamas Lupo" loading="lazy">
           </div>
         </div>
       </div>
@@ -354,7 +354,7 @@
       if (src) {
         var v = document.createElement('video');
         v.src = src; v.controls = true; v.playsInline = true; v.preload = 'metadata';
-        v.poster = '/assets/landing/band-boxers.webp';
+        v.poster = '/assets/landing/band-marca.webp';
         ph.replaceWith(v);
       }
     })();
