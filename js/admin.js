@@ -1522,6 +1522,8 @@ async function init() {
       sel.value = settings[id] || '';
     }
     $('botKey').value = settings.botKey || '';
+    $('solicitudEmail').value = settings.solicitudEmail || '';
+    $('solicitudUrl').value = settings.solicitudUrl || '';
     if (settings.botKeyFromEnv) $('botKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable BOT_API_KEY de Vercel.)');
     const problem = settingsRes.status === 'rejected' ? settingsRes.reason : listsRes.status === 'rejected' ? listsRes.reason : null;
     if (settings.botKeyError) showFlash(settings.botKeyError, true);
@@ -1539,6 +1541,13 @@ async function init() {
         body: { whatsappNumber: $('whatsappNumber').value, botListAmba: $('botListAmba').value, botListInterior: $('botListInterior').value }
       });
       showFlash('Listas guardadas. Los mayoristas nuevos del bot van a ver esos precios.');
+    } catch (err) { showFlash(err.message, true); }
+  });
+  $('solicitudForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', { method: 'PATCH', body: { solicitudEmail: $('solicitudEmail').value } });
+      showFlash('Email guardado.');
     } catch (err) { showFlash(err.message, true); }
   });
   $('settingsForm').addEventListener('submit', async e => {

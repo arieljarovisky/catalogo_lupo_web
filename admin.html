@@ -339,6 +339,24 @@
           <p class="muted" id="botKeyHelp" style="margin:6px 0 0;font-size:12px;">Pegala en Railway → proyecto lupo-whatsapp-bot → servicio whatsapp-bot → Variables, con el nombre <b>CATALOG_BOT_KEY</b>. No la compartas.</p>
         </div>
       </form>
+
+      <form id="solicitudForm" class="list-form" style="grid-template-columns: 1fr auto; margin-top:24px;">
+        <div class="field" style="grid-column: 1 / -1;">
+          <h3 style="margin:0 0 4px;">Formulario mayorista de lupo.ar: alta automática</h3>
+          <p class="muted" style="margin:0;font-size:13px;">Cuando alguien completa el formulario de lupo.ar/mayorista se le crea un usuario al instante (CABA y Buenos Aires con la lista AMBA, el resto con la de Interior), entra al catálogo ya logueado y ve su usuario y contraseña. Los clientes nuevos aparecen en Usuarios.</p>
+        </div>
+        <div class="field">
+          <label for="solicitudEmail">Email para avisos</label>
+          <input id="solicitudEmail" type="email" placeholder="tu@email.com">
+          <p class="muted" style="margin:6px 0 0;font-size:12px;">Te llega un mail con cada solicitud y el usuario creado, y al cliente le llegan sus datos por mail (se envía con FormSubmit, el mismo servicio que usabas).</p>
+        </div>
+        <button class="btn btn-black" type="submit">Guardar email</button>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="solicitudUrl">Dirección del formulario (action)</label>
+          <input id="solicitudUrl" readonly style="font-family:monospace;">
+          <p class="muted" style="margin:6px 0 0;font-size:12px;">En el formulario de lupo.ar, el <b>action</b> tiene que ser esta dirección (en lugar de formsubmit.co).</p>
+        </div>
+      </form>
     </section>
   </main>
 

@@ -36,6 +36,17 @@ Sin `DATABASE_URL` todo sigue funcionando como antes (db.json local o en la rama
   en `/admin` con su lista de precios.
 - `/admin` y `/brasil` siguen siendo solo para administradores.
 
+## Alta automática desde el formulario de lupo.ar
+
+El formulario de lupo.ar/mayorista manda a `POST /api/solicitud-mayorista` (en vez de FormSubmit), con los mismos
+campos (`Nombre_y_apellido`, `Local_o_Instagram`, `WhatsApp`, `email`, `Provincia`, `Líneas_de_interés`).
+El catálogo crea el usuario cliente al instante (CABA y Buenos Aires → lista AMBA, resto → lista Interior, las de
+`/admin` → WhatsApp), lo deja logueado y le muestra usuario y contraseña. Si en `/admin` → WhatsApp hay un
+"Email para avisos", llega un mail con cada solicitud y al cliente sus datos por mail (vía FormSubmit).
+Anti-spam: campo trampa `_honey`, validación de WhatsApp/email/provincia, 5 solicitudes por hora por IP,
+máximo 30 altas por hora, y no se pisa un usuario existente con el mismo WhatsApp o email.
+También acepta JSON (`fetch`) y responde `{ ok, username, password, url }`; CORS habilitado para lupo.ar.
+
 ## Dominio: catalogo.lupo.ar
 
 1. Vercel → proyecto → **Settings → Domains** → agregar `catalogo.lupo.ar`.
