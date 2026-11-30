@@ -94,9 +94,14 @@ def candidates(page, skip):
     return out
 
 
+_last = {"masked": False}  # la última foto leída tenía máscara (se usa al encuadrarla)
+
+
 def visible_photo(doc, c):
     """La foto embebida, recortada a la parte que se ve en la página."""
     im = photo_on_white(doc, c["xref"], c["smask"])
+    # Con máscara el fondo ya queda blanco: no se blanquea (se comía las prendas blancas).
+    _last["masked"] = bool(c["smask"])
     f, v = c["full"], c["rect"]
     if f.width <= 0 or f.height <= 0:
         return im
@@ -143,7 +148,8 @@ def whiten(im):
 
 def framed(im, clean_background=True):
     """Recorta el blanco sobrante y centra en un lienzo blanco 4:5 con margen."""
-    im = whiten(im.copy()) if clean_background else im.copy()
+    masked = _last["masked"]
+    im = whiten(im.copy()) if clean_background and not masked else im.copy()
     bg = Image.new("RGB", im.size, "white")
     diff = ImageChops.difference(im, bg).convert("L").point(lambda v: 255 if v > 18 else 0)
     box = diff.getbbox()
