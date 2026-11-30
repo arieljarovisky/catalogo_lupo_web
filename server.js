@@ -1277,6 +1277,7 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '8mb' }));
+app.use(express.urlencoded({ extended: false, limit: '50kb' }));
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -1475,6 +1476,31 @@ function usernameBase(name) {
   return base.length >= 3 ? base : 'mayorista';
 }
 
+// Crea un cliente mayorista con un usuario libre a partir del nombre (ej. "sandradelroio", "sandradelroio8553").
+async function createWholesaleUser({ name, phone, zona, list, password, createdBy, extra = {} }) {
+  const base = usernameBase(name);
+  const tail = String(phone || '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
+  for (let i = 0; i < 8; i++) {
+    const username = i === 0 ? base : `${base}${i === 1 ? tail : tail + i}`;
+    if (db.users.some(u => u.username.toLowerCase() === username)) continue;
+    const candidate = {
+      ...extra,
+      id: uid(), username, name: name || username, passwordHash: hashPassword(password),
+      role: 'cliente', priceListId: list.id, discountPercent: 0, showStock: false,
+      phone, zona, createdBy, createdAt: new Date().toISOString()
+    };
+    try {
+      if (USE_PG) await insertPgUser(candidate);
+      db.users.push(candidate);
+      if (!USE_PG) await saveDb(db);
+      return candidate;
+    } catch (err) {
+      if (!/duplicate|unique/i.test(String(err?.message))) throw err;
+    }
+  }
+  throw new Error('No se pudo crear el usuario');
+}
+
 app.post('/api/bot/wholesale-user', async (req, res) => {
   const got = String(req.get('x-bot-key') || '');
   const want = await botKey();
@@ -1496,29 +1522,190 @@ app.post('/api/bot/wholesale-user', async (req, res) => {
     if (USE_PG) await updatePgUser(user);
     else await saveDb(db);
   } else {
-    const base = usernameBase(name);
-    const tail = phone.slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
-    for (let i = 0; i < 6 && !user; i++) {
-      const username = i === 0 ? base : `${base}${i === 1 ? tail : tail + i}`;
-      if (db.users.some(u => u.username.toLowerCase() === username)) continue;
-      const candidate = {
-        id: uid(), username, name: name || username, passwordHash: hashPassword(password),
-        role: 'cliente', priceListId: list.id, discountPercent: 0, showStock: false,
-        phone, zona, createdBy: 'bot-whatsapp', createdAt: new Date().toISOString()
-      };
-      try {
-        if (USE_PG) await insertPgUser(candidate);
-        db.users.push(candidate);
-        if (!USE_PG) await saveDb(db);
-        user = candidate;
-        created = true;
-      } catch (err) {
-        if (!/duplicate|unique/i.test(String(err?.message))) throw err;
-      }
-    }
-    if (!user) return res.status(500).json({ error: 'No se pudo crear el usuario' });
+    user = await createWholesaleUser({ name, phone, zona, list, password, createdBy: 'bot-whatsapp' });
+    created = true;
   }
   res.json({ ok: true, created, username: user.username, password, listName: list.name, zona, url: publicBaseUrl(req) });
+});
+
+// ---------- Solicitud mayorista desde el formulario de lupo.ar ----------
+// El formulario de lupo.ar/mayorista apunta acá (action="https://catalogo.lupo.ar/api/solicitud-mayorista").
+// Crea el usuario cliente con la lista de su zona, lo deja logueado, le muestra usuario y contraseña,
+// y (si en /admin → WhatsApp hay un email de avisos) avisa al admin y le manda los datos al cliente por mail.
+const PROVINCIAS = ['Buenos Aires', 'CABA', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes', 'Entre Ríos',
+  'Formosa', 'Jujuy', 'La Pampa', 'La Rioja', 'Mendoza', 'Misiones', 'Neuquén', 'Río Negro', 'Salta', 'San Juan',
+  'San Luis', 'Santa Cruz', 'Santa Fe', 'Santiago del Estero', 'Tierra del Fuego', 'Tucumán'];
+const SOLICITUD_ORIGINS = ['https://lupo.ar', 'https://www.lupo.ar'];
+const solicitudHits = new Map();
+
+function plainKey(text) {
+  return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+}
+function provinciaFrom(raw) {
+  const key = plainKey(raw);
+  if (!key) return '';
+  if (['caba', 'capitalfederal', 'ciudadautonomadebuenosaires', 'ciudaddebuenosaires'].includes(key)) return 'CABA';
+  return PROVINCIAS.find(p => plainKey(p) === key) || '';
+}
+// CABA y provincia de Buenos Aires → lista AMBA; el resto → lista Interior (se eligen en /admin → WhatsApp).
+function zonaForProvincia(provincia) {
+  return provincia === 'CABA' || provincia === 'Buenos Aires' ? 'amba' : 'interior';
+}
+function phoneKey(phone) {
+  return String(phone || '').replace(/\D/g, '').slice(-10);
+}
+function field(body, ...names) {
+  for (const name of names) {
+    const v = body?.[name];
+    if (v != null && String(v).trim()) return String(Array.isArray(v) ? v.join(', ') : v).trim();
+  }
+  return '';
+}
+function solicitudRateLimited(ip) {
+  const now = Date.now();
+  const hits = (solicitudHits.get(ip) || []).filter(t => now - t < 60 * 60 * 1000);
+  hits.push(now);
+  solicitudHits.set(ip, hits);
+  if (solicitudHits.size > 5000) solicitudHits.clear();
+  return hits.length > 5;
+}
+
+async function avisarSolicitud(data) {
+  const to = String(db.settings?.solicitudEmail || process.env.SOLICITUD_EMAIL || '').trim();
+  if (!to) return;
+  const payload = {
+    _subject: data.user ? `Nuevo cliente mayorista: ${data.nombre}` : `Solicitud mayorista (no se creó usuario): ${data.nombre}`,
+    _template: 'table',
+    Nombre_y_apellido: data.nombre,
+    Local_o_Instagram: data.local,
+    WhatsApp: data.whatsapp,
+    email: data.email,
+    Provincia: data.provincia,
+    'Líneas_de_interés': data.lineas,
+    Resultado: data.resultado
+  };
+  if (data.user) {
+    payload.Usuario_creado = data.user.username;
+    payload.Lista_de_precios = data.listName;
+    payload._autoresponse = [
+      `¡Hola ${data.nombre}! Ya tenés acceso al catálogo mayorista de Lupo con precios.`,
+      '',
+      `Entrá en ${data.url}/login`,
+      `Usuario: ${data.user.username}`,
+      `Contraseña: ${data.password}`,
+      '',
+      'Desde el catálogo podés ver los precios y armar tu pedido.'
+    ].join('\n');
+  }
+  try {
+    const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(to)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Origin: 'https://lupo.ar', Referer: 'https://lupo.ar/mayorista/' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!r.ok) console.error('Aviso de solicitud: FormSubmit respondió', r.status, await r.text().catch(() => ''));
+  } catch (err) {
+    console.error('Aviso de solicitud: no se pudo enviar', err.message);
+  }
+}
+
+function solicitudPage(res, { title, html, status = 200 }) {
+  res.status(status).type('html').send(`<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} | Lupo</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=32">
+<style>.cred{display:grid;gap:10px;margin:0 0 22px;padding:16px;border:1px solid var(--line);font-size:15px}.cred b{font-family:ui-monospace,Menlo,monospace;font-size:17px;letter-spacing:.03em}.login-card .btn{display:block;text-align:center;text-decoration:none}</style>
+</head><body class="login-page"><main class="login-wrap">
+<a class="brand-link" href="/"><img src="/logo.svg?v=2" alt="Lupo" class="logo-img"></a>
+<section class="login-card"><h1>${escapeHtml(title)}</h1>${html}</section>
+</main></body></html>`);
+}
+
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function solicitudCors(req, res) {
+  const origin = req.get('origin');
+  if (SOLICITUD_ORIGINS.includes(origin)) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  }
+}
+app.options('/api/solicitud-mayorista', (req, res) => { solicitudCors(req, res); res.sendStatus(204); });
+
+app.post('/api/solicitud-mayorista', async (req, res) => {
+  solicitudCors(req, res);
+  const wantsJson = req.is('application/json') || /application\/json/.test(req.get('accept') || '') && !/text\/html/.test(req.get('accept') || '');
+  const contact = publicContact();
+  const fail = (status, message) => wantsJson
+    ? res.status(status).json({ ok: false, error: message, contactUrl: contact.contactUrl })
+    : solicitudPage(res, {
+      status,
+      title: 'No pudimos crear tu cuenta',
+      html: `<p>${escapeHtml(message)}</p>${contact.contactUrl ? `<a class="btn btn-black" href="${escapeHtml(contact.contactUrl)}">Escribinos por WhatsApp</a>` : ''}
+        <p class="login-help"><a href="javascript:history.back()">Volver al formulario</a></p>`
+    });
+
+  const body = req.body || {};
+  // Anti-spam: campos trampa que una persona no completa (quedan ocultos en el formulario).
+  if (field(body, '_honey', 'website', 'empresa_web')) {
+    return wantsJson ? res.json({ ok: true }) : solicitudPage(res, { title: 'Solicitud enviada', html: '<p>Recibimos tus datos.</p>' });
+  }
+  const nombre = field(body, 'Nombre_y_apellido', 'nombre', 'name').slice(0, 80);
+  const local = field(body, 'Local_o_Instagram', 'local', 'instagram').slice(0, 120);
+  const whatsappRaw = field(body, 'WhatsApp', 'whatsapp', 'telefono', 'phone');
+  const email = field(body, 'email', 'Email').toLowerCase().slice(0, 120);
+  const provincia = provinciaFrom(field(body, 'Provincia', 'provincia'));
+  const lineas = field(body, 'Líneas_de_interés', 'Lineas_de_interes', 'lineas').slice(0, 300);
+  const digits = whatsappRaw.replace(/\D/g, '');
+
+  if (nombre.length < 3 || /https?:|www\.|<|>/i.test(nombre + local)) return fail(400, 'Revisá tu nombre y el nombre del local.');
+  if (digits.length < 10 || digits.length > 15) return fail(400, 'Revisá el número de WhatsApp: tiene que tener código de área (ej. 11 2345 6789).');
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return fail(400, 'Revisá el email.');
+  if (!provincia) return fail(400, 'Elegí tu provincia.');
+  if (solicitudRateLimited(req.ip || 'x')) return fail(429, 'Recibimos muchas solicitudes desde tu conexión. Probá de nuevo en un rato.');
+  const lastHour = db.users.filter(u => u.createdBy === 'web' && Date.now() - Date.parse(u.createdAt || 0) < 60 * 60 * 1000).length;
+  if (lastHour >= 30) return fail(429, 'Estamos recibiendo muchas solicitudes. Probá de nuevo en un rato.');
+
+  const base = { nombre, local, whatsapp: whatsappRaw, email, provincia, lineas, url: publicBaseUrl(req) };
+  const existing = db.users.find(u => u.role !== 'admin' &&
+    ((u.email && String(u.email).toLowerCase() === email) || (u.phone && phoneKey(u.phone) === phoneKey(digits))));
+  if (existing) {
+    avisarSolicitud({ ...base, resultado: `Ya tenía usuario: ${existing.username}` });
+    return fail(409, 'Ya tenés una cuenta con ese WhatsApp o email. Si no recordás tu usuario o contraseña, escribinos y te los pasamos.');
+  }
+
+  const zona = zonaForProvincia(provincia);
+  const list = botListFor(zona);
+  if (!list) {
+    avisarSolicitud({ ...base, resultado: 'No se creó usuario: falta elegir la lista de precios en /admin → WhatsApp' });
+    return fail(503, 'Recibimos tus datos y te vamos a contactar a la brevedad.');
+  }
+  const phone = digits.length === 10 ? `549${digits}` : digits;
+  const password = newPassword();
+  const user = await createWholesaleUser({
+    name: nombre, phone, zona, list, password, createdBy: 'web',
+    extra: { email, local, provincia, lineas }
+  });
+  await avisarSolicitud({ ...base, user, password, listName: list.name, resultado: 'Usuario creado automáticamente' });
+
+  if (wantsJson) {
+    return res.json({ ok: true, username: user.username, password, url: `${base.url}/login` });
+  }
+  req.session = { username: user.username, userId: user.id };
+  solicitudPage(res, {
+    title: '¡Listo! Ya tenés tu cuenta',
+    html: `<p>Hola ${escapeHtml(nombre.split(' ')[0])}, ya podés ver los precios mayoristas y armar tu pedido. Guardá estos datos para volver a entrar:</p>
+      <div class="cred"><span>Usuario: <b>${escapeHtml(user.username)}</b></span><span>Contraseña: <b>${escapeHtml(password)}</b></span></div>
+      <a class="btn btn-black" href="/">Entrar al catálogo</a>
+      <p class="login-help">${(db.settings?.solicitudEmail || process.env.SOLICITUD_EMAIL) ? `También te los mandamos a ${escapeHtml(email)}. ` : ''}Para volver a entrar: ${escapeHtml(base.url.replace(/^https?:\/\//, ''))}/login</p>`
+  });
 });
 
 app.get('/api/admin/settings', requireAdmin, async (req, res) => {
@@ -1535,7 +1722,9 @@ app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     botListInterior: botListFor('interior')?.id || '',
     botKey: key,
     botKeyError,
-    botKeyFromEnv: Boolean(String(process.env.BOT_API_KEY || '').trim())
+    botKeyFromEnv: Boolean(String(process.env.BOT_API_KEY || '').trim()),
+    solicitudEmail: db.settings?.solicitudEmail || '',
+    solicitudUrl: `${publicBaseUrl(req)}/api/solicitud-mayorista`
   });
 });
 
@@ -1546,7 +1735,12 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'Ingresá un número de WhatsApp válido, con código de país. Ej: 54911...' });
   }
   db.settings = db.settings || {};
-  db.settings.whatsappNumber = digits;
+  if (req.body?.whatsappNumber !== undefined) db.settings.whatsappNumber = digits;
+  if (req.body?.solicitudEmail !== undefined) {
+    const email = String(req.body.solicitudEmail || '').trim().toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return res.status(400).json({ error: 'Email inválido' });
+    db.settings.solicitudEmail = email;
+  }
   for (const key of ['botListAmba', 'botListInterior']) {
     if (req.body?.[key] === undefined) continue;
     const id = String(req.body[key] || '');
@@ -1554,7 +1748,7 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
     db.settings[key] = id;
   }
   await saveDb(db, { kv: ['settings'] });
-  res.json({ whatsappNumber: db.settings.whatsappNumber, botListAmba: botListFor('amba')?.id || '', botListInterior: botListFor('interior')?.id || '' });
+  res.json({ whatsappNumber: db.settings.whatsappNumber, solicitudEmail: db.settings.solicitudEmail || '', botListAmba: botListFor('amba')?.id || '', botListInterior: botListFor('interior')?.id || '' });
 });
 
 app.get('/api/admin/labels', requireAdmin, (req, res) => {
