@@ -26,6 +26,7 @@
   ],
   "rewrites": [
     { "source": "/pedido/:token", "destination": "/api" },
+    { "source": "/acceso/:token", "destination": "/api" },
     { "source": "/api/:path*", "destination": "/api" },
     { "source": "/assets/uploads/:path*", "destination": "/api" },
     { "source": "/brasil/pedido", "destination": "/api" },
