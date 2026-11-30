@@ -24,6 +24,11 @@ let cart = [];
 let cartNotes = '';
 let cartMsgTimer = null;
 let whatsappNumber = '';
+// Pedido mínimo (subtotal sin IVA) y aclaración de IVA; los manda el servidor en /api/me.
+let minOrderArs = 200000;
+let ivaNote = 'Los precios no incluyen IVA. Todo se factura siempre (IVA 21% aparte).';
+const IVA_RATE = 0.21;
+const IVA_TAG = '<span class="price-iva">+ IVA</span>';
 let modalProduct = null;
 // Catálogos propios (pestañas armadas en el admin) → URL de su PDF.
 const customCatalogPdfs = new Map();
@@ -636,9 +641,9 @@ function priceHtml(p) {
   if (!Number.isFinite(p.priceArs)) return escapeHtml('Consultar');
   if (hasDiscountPrice(p)) {
     return `<span class="price-original">${escapeHtml(formatArs(p.priceArsOriginal))}</span>`
-      + `<span class="price-current">${escapeHtml(formatArs(p.priceArs))}</span>`;
+      + `<span class="price-current">${escapeHtml(formatArs(p.priceArs))}</span>${IVA_TAG}`;
   }
-  return escapeHtml(formatArs(p.priceArs));
+  return escapeHtml(formatArs(p.priceArs)) + IVA_TAG;
 }
 function linePriceHtml(item) {
   if (brasilMode) return escapeHtml(formatLinePrice(item));
@@ -648,6 +653,10 @@ function linePriceHtml(item) {
       + ` <span class="price-current">${escapeHtml(formatArs(item.priceArs))}</span>`;
   }
   return escapeHtml(formatArs(item.priceArs));
+}
+function minOrderMissing() {
+  if (brasilMode || !minOrderArs) return 0;
+  return Math.max(0, minOrderArs - cartTotalMoney());
 }
 function updateCartBadge() {
   const count = cartTotalQty();
@@ -663,8 +672,16 @@ function updateOrderDock() {
   dock.hidden = total === 0;
   const money = cartTotalMoney();
   $('dockSummary').textContent = total
-    ? `${total} unidad${total === 1 ? '' : 'es'} · ${brasilMode ? formatFob(money) : formatArs(money)}`
+    ? `${total} unidad${total === 1 ? '' : 'es'} · ${brasilMode ? formatFob(money) : `${formatArs(money)} + IVA`}`
     : 'Pedido vacío';
+  const missing = minOrderMissing();
+  if ($('dockHint')) {
+    $('dockHint').textContent = missing > 0
+      ? `Faltan ${formatArs(missing)} para el mínimo de ${formatArs(minOrderArs)} + IVA`
+      : 'Tocá para revisar y enviar';
+    $('dockHint').classList.toggle('min-missing', missing > 0);
+  }
+  if ($('dockSendBtn')) $('dockSendBtn').disabled = total === 0 || missing > 0;
 }
 function applyTextScale(scale) {
   const next = TEXT_SCALES.includes(scale) ? scale : 'md';
@@ -691,6 +708,8 @@ async function init() {
   const me = await api('/api/me');
   currentUser = me?.user || null;
   whatsappNumber = me?.whatsappNumber || '';
+  if (Number.isFinite(Number(me?.minOrderArs))) minOrderArs = Number(me.minOrderArs);
+  if (me?.ivaNote) ivaNote = me.ivaNote;
   contactUrl = me?.contactUrl || '';
   if (!currentUser && brasilMode) {
     window.location.href = '/login';
@@ -724,7 +743,13 @@ async function init() {
     if ($('cartTitle')) $('cartTitle').textContent = 'Pedido Brasil';
     if ($('viewPedidoPageBtn')) $('viewPedidoPageBtn').hidden = false;
     if ($('dockPedidoPageBtn')) $('dockPedidoPageBtn').hidden = false;
+    if ($('ivaNotice')) $('ivaNotice').hidden = true;
+    if ($('cartTotals')) $('cartTotals').hidden = true;
   } else if (currentUser) {
+    if ($('ivaNoticeText')) {
+      $('ivaNoticeText').textContent = `${ivaNote}${minOrderArs ? ` Pedido mínimo: ${formatArs(minOrderArs)} + IVA.` : ''}`;
+    }
+    if ($('ivaNotice')) $('ivaNotice').hidden = false;
     const discount = Number(me.discountPercent) || Number(me.user?.discountPercent) || 0;
     // El nombre de la lista de precios no se muestra a nadie.
     $('userList').textContent = discount > 0 ? `${discount}% off` : '';
@@ -1475,10 +1500,12 @@ function renderCart() {
   const total = cartTotalQty();
   const money = cartTotalMoney();
   $('cartSummary').textContent = total
-    ? `${cart.length} línea${cart.length === 1 ? '' : 's'} · ${total} unidad${total === 1 ? '' : 'es'} · ${brasilMode ? formatFob(money) : formatArs(money)}`
+    ? `${cart.length} línea${cart.length === 1 ? '' : 's'} · ${total} unidad${total === 1 ? '' : 'es'} · ${brasilMode ? formatFob(money) : `${formatArs(money)} + IVA`}`
     : 'Sin artículos';
+  const missing = minOrderMissing();
+  renderCartTotals(money, missing);
   $('clearCartBtn').disabled = !cart.length;
-  if ($('sendWhatsappBtn')) $('sendWhatsappBtn').disabled = !cart.length;
+  if ($('sendWhatsappBtn')) $('sendWhatsappBtn').disabled = !cart.length || missing > 0;
   if ($('downloadExcelBtn')) $('downloadExcelBtn').disabled = !cart.length;
   if ($('cartNotes') && $('cartNotes').value !== cartNotes) $('cartNotes').value = cartNotes;
   if (!cart.length) {
@@ -1505,6 +1532,26 @@ function renderCart() {
       </div>
     </article>
   `).join('');
+}
+function renderCartTotals(money, missing) {
+  const box = $('cartTotals');
+  if (!box || brasilMode) return;
+  if (!cart.length) { box.hidden = true; return; }
+  const iva = Math.round(money * IVA_RATE * 100) / 100;
+  const pct = minOrderArs ? Math.min(100, Math.round((money / minOrderArs) * 100)) : 100;
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="cart-totals-row"><span>Subtotal (sin IVA)</span><b>${escapeHtml(formatArs(money))}</b></div>
+    <div class="cart-totals-row"><span>IVA 21%</span><b>${escapeHtml(formatArs(iva))}</b></div>
+    <div class="cart-totals-row cart-totals-total"><span>Total con IVA</span><b>${escapeHtml(formatArs(money + iva))}</b></div>
+    ${minOrderArs ? `
+      <div class="cart-min ${missing > 0 ? 'is-missing' : 'is-ok'}">
+        <div class="cart-min-bar"><span style="width:${pct}%"></span></div>
+        <p>${missing > 0
+          ? `Pedido mínimo ${escapeHtml(formatArs(minOrderArs))} + IVA. <b>Te faltan ${escapeHtml(formatArs(missing))}</b> para poder enviarlo.`
+          : `Llegaste al pedido mínimo de ${escapeHtml(formatArs(minOrderArs))} + IVA.`}</p>
+      </div>` : ''}
+    <p class="cart-iva-note">${escapeHtml(ivaNote)}</p>`;
 }
 function onCartItemsClick(e) {
   const removeBtn = e.target.closest('[data-remove]');
@@ -1586,6 +1633,12 @@ async function sendOrderWhatsapp() {
     alert('El pedido está vacío.');
     return;
   }
+  const missing = minOrderMissing();
+  if (missing > 0) {
+    openCart();
+    alert(`El pedido mínimo es de ${formatArs(minOrderArs)} + IVA. Te faltan ${formatArs(missing)} para poder enviarlo.`);
+    return;
+  }
   const btn = $('sendWhatsappBtn');
   const dockBtn = $('dockSendBtn');
   if (btn) btn.disabled = true;
@@ -1619,8 +1672,8 @@ async function sendOrderWhatsapp() {
   } catch (err) {
     alert(err.message || 'No se pudo enviar el pedido.');
   } finally {
-    if (btn) btn.disabled = !cart.length;
-    if (dockBtn) dockBtn.disabled = !cart.length;
+    if (btn) btn.disabled = !cart.length || minOrderMissing() > 0;
+    if (dockBtn) dockBtn.disabled = !cart.length || minOrderMissing() > 0;
   }
 }
 

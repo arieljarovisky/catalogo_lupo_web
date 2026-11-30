@@ -2316,3 +2316,24 @@ button, input, select, textarea { font-family: var(--font); }
 .seo-product-code { color: #666; margin: 0 0 12px; }
 .seo-product img { display: block; width: 100%; max-width: 480px; height: auto; border-radius: 8px; margin-bottom: 12px; }
 .seo-product ul { padding-left: 18px; margin: 8px 0; }
+
+/* Aclaración de IVA y pedido mínimo */
+.iva-notice { background: #fff8e1; border-bottom: 1px solid #f0dca0; color: #5c4a12; }
+.iva-notice[hidden] { display: none !important; }
+.iva-notice-inner { max-width: 1280px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 14px; line-height: 1.4; }
+.iva-notice-inner strong { text-transform: uppercase; letter-spacing: .04em; font-size: 13px; }
+.price-iva { font-size: .55em; font-weight: 600; color: var(--muted); margin-left: 4px; white-space: nowrap; }
+.cart-totals { padding: 14px 18px; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 14px; }
+.cart-totals[hidden] { display: none !important; }
+.cart-totals-row { display: flex; justify-content: space-between; gap: 12px; }
+.cart-totals-total { font-size: 16px; padding-top: 4px; border-top: 1px dashed var(--line); }
+.cart-min { margin-top: 6px; }
+.cart-min-bar { height: 6px; background: #ececec; border-radius: 3px; overflow: hidden; }
+.cart-min-bar span { display: block; height: 100%; background: #c62828; transition: width .2s; }
+.cart-min.is-ok .cart-min-bar span { background: #2e7d32; }
+.cart-min p { margin: 6px 0 0; font-size: 13px; }
+.cart-min.is-missing p { color: #c62828; }
+.cart-min.is-ok p { color: #2e7d32; }
+.cart-iva-note { margin: 4px 0 0; padding: 8px 10px; background: #fff8e1; color: #5c4a12; font-size: 13px; font-weight: 600; }
+.order-dock span.min-missing { color: #c62828; font-weight: 600; }
+.cart-import[hidden] { display: none !important; }
