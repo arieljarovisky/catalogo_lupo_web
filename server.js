@@ -1091,6 +1091,24 @@ function adminCatalogSummaries() {
 }
 
 const IVA_RATE = 0.21;
+// Pedido mínimo mayorista: subtotal sin IVA. Se puede cambiar con la variable MIN_ORDER_ARS.
+const MIN_ORDER_ARS = (() => {
+  const n = Number(process.env.MIN_ORDER_ARS);
+  return Number.isFinite(n) && n >= 0 && String(process.env.MIN_ORDER_ARS || '').trim() !== '' ? n : 200000;
+})();
+const IVA_NOTE = 'Los precios no incluyen IVA. Todo se factura siempre (IVA 21% aparte).';
+
+function formatArsServer(n) {
+  return Number(n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+}
+
+function minOrderError(items) {
+  if (!MIN_ORDER_ARS) return '';
+  const { subtotal } = orderTotalsArs(items);
+  if (subtotal >= MIN_ORDER_ARS) return '';
+  const missing = MIN_ORDER_ARS - subtotal;
+  return `El pedido mínimo es de ${formatArsServer(MIN_ORDER_ARS)} + IVA. Te faltan ${formatArsServer(missing)} para poder enviarlo.`;
+}
 
 function orderTotalsArs(items) {
   const subtotal = items.reduce((sum, item) => {
@@ -1142,7 +1160,8 @@ function buildOrderExcelRows({ clientName, username, items, notes, currency = 'A
     info.push(
       ['Subtotal ARS', Number(subtotal.toFixed(2))],
       ['IVA 21%', Number(iva.toFixed(2))],
-      ['Total con IVA', Number(total.toFixed(2))]
+      ['Total con IVA', Number(total.toFixed(2))],
+      ['Aclaración', IVA_NOTE]
     );
   }
   info.push(['Notas', notes || '']);
@@ -1456,6 +1475,8 @@ app.get('/api/me', (req, res) => {
     pricesVisible: true,
     priceListName: null, // el nombre de la lista no se muestra al cliente
     discountPercent: parseDiscountPercent(req.user.discountPercent),
+    minOrderArs: MIN_ORDER_ARS,
+    ivaNote: IVA_NOTE,
     whatsappNumber: normalizeWhatsapp(db.settings?.whatsappNumber)
   });
 });
@@ -1614,7 +1635,8 @@ async function avisarSolicitud(data) {
       `Usuario: ${data.user.username}`,
       `Contraseña: ${data.password}`,
       '',
-      'Desde el catálogo podés ver los precios y armar tu pedido.'
+      'Desde el catálogo podés ver los precios y armar tu pedido.',
+      `${IVA_NOTE} Pedido mínimo: ${formatArsServer(MIN_ORDER_ARS)} + IVA.`
     ].join('\n');
   }
   try {
@@ -1747,6 +1769,7 @@ app.post('/api/solicitud-mayorista', async (req, res) => {
     title: '¡Listo! Ya tenés tu cuenta',
     html: `<p>Hola ${escapeHtml(nombre.split(' ')[0])}, ya podés ver los precios mayoristas y armar tu pedido. Guardá estos datos para volver a entrar:</p>
       <div class="cred"><span>Usuario: <b>${escapeHtml(user.username)}</b></span><span>Contraseña: <b>${escapeHtml(password)}</b></span></div>
+      <p class="login-help">${escapeHtml(IVA_NOTE)} Pedido mínimo: ${escapeHtml(formatArsServer(MIN_ORDER_ARS))} + IVA.</p>
       <a class="btn btn-black" href="/">Entrar al catálogo</a>
       <p class="login-help">${(db.settings?.solicitudEmail || process.env.SOLICITUD_EMAIL) ? `También te los mandamos a ${escapeHtml(email)}. ` : ''}Para volver a entrar: ${escapeHtml(base.url.replace(/^https?:\/\//, ''))}/login</p>`
   });
@@ -1840,13 +1863,35 @@ app.delete('/api/admin/labels/:id', requireAdmin, async (req, res) => {
   res.json({ labels: db.customLabels });
 });
 
-function parseMayoristaOrderItems(incoming) {
+/** Precio del cliente para un producto, calculado en el servidor (lista + descuento). */
+function userPriceResolver(user) {
+  const list = user ? getListById(user.priceListId) : null;
+  const prices = list && list.prices ? list.prices : {};
+  const discountPercent = user ? parseDiscountPercent(user.discountPercent) : 0;
+  const byCode = new Map();
+  for (const p of PRODUCTS) {
+    if (!Number.isFinite(prices[p.id])) continue;
+    const key = String(p.code || '').trim().toUpperCase();
+    if (key && !byCode.has(key)) byCode.set(key, p.id);
+  }
+  return (productId, code) => {
+    let id = productId && PRODUCT_BY_ID.has(productId) && Number.isFinite(prices[productId]) ? productId : null;
+    if (!id) id = byCode.get(String(code || '').trim().toUpperCase()) || null;
+    if (!id) return null;
+    const priced = applyDiscount(prices[id], discountPercent);
+    return Number.isFinite(priced.priceArs) ? priced.priceArs : null;
+  };
+}
+
+function parseMayoristaOrderItems(incoming, user) {
+  const priceFor = userPriceResolver(user);
   const items = [];
   for (const raw of incoming) {
     const code = String(raw?.code || '').trim().slice(0, 40);
     const qty = Math.max(1, Math.min(9999, parseInt(raw?.qty, 10) || 0));
     if (!code || !qty) continue;
-    const price = Number(raw?.priceArs);
+    // El precio no se toma del navegador: se recalcula con la lista del cliente.
+    const price = priceFor(String(raw?.productId || '').trim(), code);
     items.push({
       code,
       name: String(raw?.name || '').trim().slice(0, 160),
@@ -1891,9 +1936,9 @@ app.post('/api/orders', requireAuth, async (req, res) => {
   try {
   const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
   const notes = String(req.body?.notes || '').trim().slice(0, 800);
-  const items = parseMayoristaOrderItems(incoming);
-  const validationError = validateOrderInput(incoming, items);
-  if (validationError) return res.status(400).json({ error: validationError });
+  const items = parseMayoristaOrderItems(incoming, req.user);
+  const validationError = validateOrderInput(incoming, items) || minOrderError(items);
+  if (validationError) return res.status(400).json({ error: validationError, minOrderArs: MIN_ORDER_ARS });
   const token = crypto.randomBytes(16).toString('hex');
   const filename = `pedido-lupo-${new Date().toISOString().slice(0, 10)}-${token.slice(0, 6)}.xlsx`;
   const xlsx = buildOrderExcelXlsx({
@@ -1915,6 +1960,7 @@ app.post('/api/orders', requireAuth, async (req, res) => {
     subtotal ? `Subtotal: ${subtotal.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}` : '',
     subtotal ? `IVA 21%: ${iva.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}` : '',
     subtotal ? `Total con IVA: ${total.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}` : '',
+    IVA_NOTE,
     notes ? `Notas: ${notes}` : '',
     '',
     'Excel del pedido:',
@@ -1940,7 +1986,7 @@ app.post('/api/orders/export', requireAuth, (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
     const notes = String(req.body?.notes || '').trim().slice(0, 800);
-    const items = parseMayoristaOrderItems(incoming);
+    const items = parseMayoristaOrderItems(incoming, req.user);
     const validationError = validateOrderInput(incoming, items);
     if (validationError) return res.status(400).json({ error: validationError });
     const filename = `pedido-lupo-${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -2446,7 +2492,7 @@ app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => 
   await sendCustomCatalogPdf(req, res, catalog, {
     showPrices: Boolean(list),
     priceFor: p => list?.prices?.[p.id] ?? null,
-    priceNote: list ? 'Precios sin IVA. Sujetos a cambios sin previo aviso.' : ''
+    priceNote: list ? `${IVA_NOTE} Pedido mínimo ${formatArsServer(MIN_ORDER_ARS)} + IVA. Precios sujetos a cambios sin previo aviso.` : ''
   });
 });
 
@@ -2464,7 +2510,7 @@ app.get('/api/catalogs/:id/pdf', async (req, res) => {
       const listPrice = Number.isFinite(list?.prices?.[p.id]) ? list.prices[p.id] : null;
       return applyDiscount(listPrice, discountPercent).priceArs;
     },
-    priceNote: list ? 'Precios sin IVA. Sujetos a cambios sin previo aviso.' : ''
+    priceNote: list ? `${IVA_NOTE} Pedido mínimo ${formatArsServer(MIN_ORDER_ARS)} + IVA. Precios sujetos a cambios sin previo aviso.` : ''
   });
 });
 
