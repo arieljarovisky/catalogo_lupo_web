@@ -1278,6 +1278,23 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '8mb' }));
 app.use(express.urlencoded({ extended: false, limit: '50kb' }));
+// El formulario de lupo.ar envía FormData (multipart) con fetch: solo campos de texto, sin archivos.
+app.use('/api/solicitud-mayorista', express.raw({ type: 'multipart/form-data', limit: '50kb' }), (req, res, next) => {
+  if (!Buffer.isBuffer(req.body)) return next();
+  const boundary = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(req.get('content-type') || '');
+  const fields = {};
+  if (boundary) {
+    for (const part of req.body.toString('utf8').split(`--${boundary[1] || boundary[2]}`)) {
+      const sep = part.indexOf('\r\n\r\n');
+      if (sep === -1) continue;
+      const name = /name="([^"]*)"/i.exec(part.slice(0, sep));
+      if (!name || /filename=/i.test(part.slice(0, sep))) continue;
+      fields[name[1]] = part.slice(sep + 4).replace(/\r\n$/, '');
+    }
+  }
+  req.body = fields;
+  next();
+});
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -1640,6 +1657,27 @@ function solicitudCors(req, res) {
     res.set('Access-Control-Allow-Headers', 'Content-Type, Accept');
   }
 }
+// Link de ingreso de un solo uso práctico (vale 30 minutos) para entrar logueado después del formulario.
+function loginToken(user) {
+  const payload = Buffer.from(JSON.stringify({ u: user.id, e: Date.now() + 30 * 60 * 1000 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', sessionSecret()).update(`acceso.${payload}`).digest('base64url');
+  return `${payload}.${sig}`;
+}
+function sendAcceso(req, res) {
+  const [payload, sig] = String(req.params.token || '').split('.');
+  const expected = payload ? crypto.createHmac('sha256', sessionSecret()).update(`acceso.${payload}`).digest('base64url') : '';
+  let data = null;
+  if (sig && sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    try { data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch {}
+  }
+  const user = data && data.e > Date.now() ? getUserById(data.u) : null;
+  if (!user || user.role === 'admin') return res.redirect('/login');
+  req.session = { username: user.username, userId: user.id };
+  res.redirect('/');
+}
+app.get('/acceso/:token', sendAcceso);
+app.get('/api/acceso/:token', sendAcceso);
+
 app.options('/api/solicitud-mayorista', (req, res) => { solicitudCors(req, res); res.sendStatus(204); });
 
 app.post('/api/solicitud-mayorista', async (req, res) => {
@@ -1699,7 +1737,10 @@ app.post('/api/solicitud-mayorista', async (req, res) => {
   await avisarSolicitud({ ...base, user, password, listName: list.name, resultado: 'Usuario creado automáticamente' });
 
   if (wantsJson) {
-    return res.json({ ok: true, username: user.username, password, url: `${base.url}/login` });
+    return res.json({
+      ok: true, success: 'true', username: user.username, password, url: `${base.url}/login`,
+      loginUrl: `${base.url}/acceso/${loginToken(user)}`
+    });
   }
   req.session = { username: user.username, userId: user.id };
   solicitudPage(res, {
