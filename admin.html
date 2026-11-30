@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=37">
+  <link rel="stylesheet" href="/styles.css?v=40">
 </head>
 <body>
   <div class="topbar">
@@ -42,6 +42,7 @@
       <button type="button" data-tab="lists">Listas de precios</button>
       <button type="button" data-tab="labels">Etiquetas</button>
       <button type="button" data-tab="users">Usuarios</button>
+      <button type="button" data-tab="activity">Actividad</button>
       <button type="button" data-tab="settings">WhatsApp</button>
       <a class="admin-tab-link" href="/brasil">Armar pedido Brasil</a>
     </div>
@@ -306,6 +307,46 @@
       </div>
     </section>
 
+    <section id="panel-activity" class="panel">
+      <p class="admin-scope-blurb">Qué hace cada cliente en el catálogo: cuándo entra, qué productos mira, qué busca, qué agrega al pedido, qué catálogos PDF descarga y cuándo envía el pedido. Tocá un cliente para ver todo lo que hizo.</p>
+      <div class="toolbar">
+        <input id="activitySearch" placeholder="Buscar cliente, local o provincia">
+        <select id="activityDays">
+          <option value="7">Últimos 7 días</option>
+          <option value="30" selected>Últimos 30 días</option>
+          <option value="90">Últimos 90 días</option>
+          <option value="365">Último año</option>
+        </select>
+        <label class="label-check"><input id="activityOnlyActive" type="checkbox"> Solo los que entraron</label>
+        <button id="activityRefresh" class="btn btn-ghost" type="button">Actualizar</button>
+        <span class="muted" id="activityStats"></span>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table activity-users">
+          <thead>
+            <tr>
+              <th>Cliente</th>
+              <th>Última vez</th>
+              <th title="Días distintos en que entró">Días</th>
+              <th>Visitas</th>
+              <th>Productos vistos</th>
+              <th>Agregó al pedido</th>
+              <th>PDF</th>
+              <th>Pedidos</th>
+            </tr>
+          </thead>
+          <tbody id="activityUserRows"></tbody>
+        </table>
+      </div>
+      <div class="activity-feed-head">
+        <h2 class="admin-section-title" id="activityFeedTitle">Últimos movimientos de todos los clientes</h2>
+        <button id="activityShowAll" class="btn btn-ghost" type="button" hidden>Ver todos los clientes</button>
+      </div>
+      <p class="muted admin-section-copy" id="activityFeedInfo"></p>
+      <ol id="activityFeed" class="activity-feed"></ol>
+      <button id="activityMore" class="btn btn-ghost" type="button" hidden>Ver más</button>
+    </section>
+
     <section id="panel-settings" class="panel">
       <form id="settingsForm" class="list-form" style="grid-template-columns: 1fr auto;">
         <div class="field">
@@ -498,6 +539,6 @@
   </div>
 
   <script src="/js/common.js?v=9"></script>
-  <script src="/js/admin.js?v=23"></script>
+  <script src="/js/admin.js?v=24"></script>
 </body>
 </html>

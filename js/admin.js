@@ -93,6 +93,7 @@ function switchTab(tab) {
     renderProducts();
   }
   if (tab === 'labels') renderLabels();
+  if (tab === 'activity') refreshActivity();
   const panelId = panelIdForTab(tab);
   document.querySelectorAll('.admin-tabs [data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
   document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.id === `panel-${panelId}`));
@@ -588,6 +589,185 @@ function renderUsers() {
   `).join('');
 }
 
+/* ---------- Actividad de clientes ---------- */
+
+const activity = { users: [], events: [], userId: '', loading: false, hasMore: false };
+const ACTIVITY_LABELS = {
+  alta: ['🆕', 'Se dio de alta desde el formulario'],
+  login: ['🔑', 'Entró con usuario y contraseña'],
+  acceso: ['🔗', 'Entró con el link directo'],
+  visita: ['👀', 'Abrió el catálogo'],
+  catalogo: ['📂', 'Miró'],
+  busqueda: ['🔎', 'Buscó'],
+  producto: ['👕', 'Vio'],
+  carrito: ['➕', 'Agregó al pedido'],
+  quitar: ['➖', 'Sacó del pedido'],
+  pdf: ['📄', 'Descargó el PDF'],
+  excel: ['📊', 'Descargó el Excel del pedido'],
+  pedido: ['✅', 'Envió el pedido']
+};
+const AR_TZ = 'America/Argentina/Buenos_Aires';
+
+function activityDayLabel(iso) {
+  const fmt = d => new Intl.DateTimeFormat('es-AR', { timeZone: AR_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const day = fmt(new Date(iso));
+  if (day === fmt(new Date())) return 'Hoy';
+  if (day === fmt(new Date(Date.now() - 864e5))) return 'Ayer';
+  return new Intl.DateTimeFormat('es-AR', { timeZone: AR_TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso));
+}
+function activityTime(iso) {
+  return new Intl.DateTimeFormat('es-AR', { timeZone: AR_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+}
+function activityAgo(iso) {
+  if (!iso) return '';
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (mins < 2) return 'recién';
+  if (mins < 60) return `hace ${mins} min`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `hace ${days} día${days === 1 ? '' : 's'}`;
+  return new Intl.DateTimeFormat('es-AR', { timeZone: AR_TZ, day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
+}
+function activityUserLabel(u) {
+  return u ? (u.name || u.username) : '';
+}
+function activityDescription(e) {
+  const d = e.detail || {};
+  const [, label] = ACTIVITY_LABELS[e.type] || ['•', e.type];
+  const meta = [];
+  let what = '';
+  if (e.type === 'producto' || e.type === 'carrito' || e.type === 'quitar') {
+    what = [d.code, d.name].filter(Boolean).join(' · ');
+    if (d.size) meta.push(`talle ${d.size}`);
+    if (d.color) meta.push(d.color);
+    if (d.qty) meta.push(`${d.qty} u.`);
+    if (e.type === 'quitar' && d.lines) meta.push(`${d.lines} línea${d.lines === 1 ? '' : 's'} · ${d.units || 0} u.`);
+    if (e.type === 'producto' && d.catalog) meta.push(d.catalog);
+  } else if (e.type === 'catalogo' || e.type === 'pdf') {
+    what = d.catalog || '';
+  } else if (e.type === 'busqueda') {
+    what = d.query ? `“${d.query}”` : '';
+    if (Number.isFinite(d.results)) meta.push(`${d.results} resultado${d.results === 1 ? '' : 's'}`);
+  } else if (e.type === 'pedido' || e.type === 'excel') {
+    if (d.lines) meta.push(`${d.lines} línea${d.lines === 1 ? '' : 's'}`);
+    if (d.units) meta.push(`${d.units} u.`);
+    if (d.total) meta.push(`${formatArs(d.total)} + IVA`);
+  } else if (e.type === 'alta' && d.source) {
+    meta.push(d.source);
+  }
+  if (e.device) meta.push(e.device);
+  return `${escapeHtml(label)}${what ? ` <b>${escapeHtml(what)}</b>` : ''}${meta.length ? `<span class="meta">${escapeHtml(meta.join(' · '))}</span>` : ''}`;
+}
+
+function filteredActivityUsers() {
+  const q = normalizeText($('activitySearch')?.value || '');
+  const onlyActive = $('activityOnlyActive')?.checked;
+  return activity.users
+    .filter(u => !onlyActive || u.stats.dias > 0)
+    .filter(u => !q || normalizeText([u.name, u.username, u.local, u.provincia, u.phone].join(' ')).includes(q))
+    .sort((a, b) => (Date.parse(b.stats.lastAt || 0) || 0) - (Date.parse(a.stats.lastAt || 0) || 0) ||
+      String(a.name || a.username).localeCompare(String(b.name || b.username), 'es'));
+}
+
+function renderActivityUsers() {
+  const rows = filteredActivityUsers();
+  const num = n => `<td class="num${n ? '' : ' zero'}">${n || 0}</td>`;
+  $('activityUserRows').innerHTML = rows.map(u => {
+    const s = u.stats || {};
+    const sub = [u.username, u.local, u.provincia].filter(Boolean).join(' · ');
+    return `<tr data-activity-user="${escapeHtml(u.id)}" class="${u.id === activity.userId ? 'selected' : ''}">
+      <td><b>${escapeHtml(activityUserLabel(u))}</b><span class="sub">${escapeHtml(sub)}</span></td>
+      <td>${s.lastAt ? `<span title="${escapeHtml(new Date(s.lastAt).toLocaleString('es-AR', { timeZone: AR_TZ, hourCycle: 'h23' }))}">${escapeHtml(activityAgo(s.lastAt))}</span>` : '<span class="muted">Nunca</span>'}</td>
+      ${num(s.dias)}${num(s.visitas)}${num(s.productos)}${num(s.carrito)}${num(s.pdfs)}${num(s.pedidos)}
+    </tr>`;
+  }).join('') || '<tr><td colspan="8" class="muted">No hay clientes para mostrar.</td></tr>';
+  const active = activity.users.filter(u => u.stats.dias > 0).length;
+  $('activityStats').textContent = `${active} de ${activity.users.length} clientes entraron en este período`;
+}
+
+function renderActivityFeed() {
+  const user = activity.users.find(u => u.id === activity.userId);
+  $('activityFeedTitle').textContent = user ? `Actividad de ${activityUserLabel(user)}` : 'Últimos movimientos de todos los clientes';
+  $('activityShowAll').hidden = !user;
+  const info = [];
+  if (user) {
+    if (user.local) info.push(user.local);
+    if (user.provincia) info.push(user.provincia);
+    if (user.priceListName) info.push(`Lista: ${user.priceListName}`);
+    if (user.createdAt) info.push(`Cliente desde ${new Date(user.createdAt).toLocaleDateString('es-AR', { timeZone: AR_TZ })}`);
+    if (user.phone) info.push(`WhatsApp ${user.phone}`);
+  }
+  $('activityFeedInfo').textContent = info.join(' · ');
+  $('activityFeedInfo').hidden = !info.length;
+  const byId = new Map(activity.users.map(u => [u.id, u]));
+  let lastDay = '';
+  const html = [];
+  for (const e of activity.events) {
+    const day = activityDayLabel(e.at);
+    if (day !== lastDay) {
+      html.push(`<li class="day">${escapeHtml(day)}</li>`);
+      lastDay = day;
+    }
+    const u = byId.get(e.userId);
+    const who = user ? '' : `<span class="who"><button type="button" data-activity-user="${escapeHtml(e.userId)}">${escapeHtml(activityUserLabel(u) || e.userName || e.username || 'Usuario borrado')}</button></span>`;
+    const [icon] = ACTIVITY_LABELS[e.type] || ['•'];
+    html.push(`<li class="ev${e.type === 'pedido' ? ' strong' : ''}"><time>${escapeHtml(activityTime(e.at))}</time><span class="ico" aria-hidden="true">${icon}</span><span>${who}${activityDescription(e)}</span></li>`);
+  }
+  $('activityFeed').innerHTML = html.join('') || `<li class="empty">${user ? 'Este cliente todavía no tiene actividad registrada.' : 'Todavía no hay actividad registrada.'}</li>`;
+  $('activityMore').hidden = !activity.hasMore;
+}
+
+async function loadActivity({ more = false } = {}) {
+  if (activity.loading) return;
+  activity.loading = true;
+  try {
+    const params = new URLSearchParams({ days: $('activityDays').value || '30', limit: '150' });
+    if (activity.userId) params.set('user', activity.userId);
+    const last = activity.events[activity.events.length - 1];
+    if (more && last) params.set('before', String(last.id));
+    const data = await api(`/api/admin/activity?${params}`);
+    activity.users = data.users || [];
+    activity.events = more ? activity.events.concat(data.events || []) : (data.events || []);
+    activity.hasMore = (data.events || []).length >= 150;
+    renderActivityUsers();
+    renderActivityFeed();
+  } catch (err) {
+    showFlash(err.message || 'No se pudo cargar la actividad.', true);
+  } finally {
+    activity.loading = false;
+  }
+}
+
+function refreshActivity() {
+  return loadActivity();
+}
+
+function selectActivityUser(id) {
+  activity.userId = id || '';
+  activity.events = [];
+  loadActivity().then(() => {
+    if (id) $('activityFeedTitle')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function bindActivity() {
+  $('activitySearch')?.addEventListener('input', renderActivityUsers);
+  $('activityOnlyActive')?.addEventListener('change', renderActivityUsers);
+  $('activityDays')?.addEventListener('change', () => loadActivity());
+  $('activityRefresh')?.addEventListener('click', () => loadActivity());
+  $('activityMore')?.addEventListener('click', () => loadActivity({ more: true }));
+  $('activityShowAll')?.addEventListener('click', () => selectActivityUser(''));
+  $('activityUserRows')?.addEventListener('click', e => {
+    const row = e.target.closest('[data-activity-user]');
+    if (row) selectActivityUser(row.dataset.activityUser === activity.userId ? '' : row.dataset.activityUser);
+  });
+  $('activityFeed')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-activity-user]');
+    if (btn) selectActivityUser(btn.dataset.activityUser);
+  });
+}
+
 /* ---------- Importar lista de precios ---------- */
 
 function fillImportTarget() {
@@ -1031,6 +1211,7 @@ async function init() {
   renderProducts();
   renderCatalogs();
   bindCatalogBuilder();
+  bindActivity();
   refreshCustomCatalogs().catch(err => showFlash(err.message, true));
 
   document.querySelectorAll('.admin-tabs [data-tab]').forEach(btn => {

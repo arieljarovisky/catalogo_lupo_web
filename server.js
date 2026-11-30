@@ -13,6 +13,7 @@ const {
 } = require('./lib/db-remote');
 const {
   USE_PG,
+  getPool: getPgPool,
   fetchPgDb,
   savePgDb,
   insertPgUser,
@@ -29,6 +30,7 @@ const { readPriceEntries, matchPriceEntries } = require('./lib/price-import');
 const { buildCatalogPdf, PRODUCTS_PER_PAGE, FIRST_PRODUCT_PAGE } = require('./lib/catalog-pdf');
 const { translateProduct, translateColorName } = require('./lib/traducciones');
 const seo = require('./lib/seo');
+const activity = require('./lib/activity');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -45,6 +47,15 @@ const DB_PATH = path.join(ROOT, 'db.json');
 const UPLOADS_DIR = IS_VERCEL ? path.join('/tmp', 'uploads') : path.join(ROOT, 'assets', 'uploads');
 const ORDERS_DIR = IS_VERCEL ? path.join('/tmp', 'orders') : path.join(ROOT, 'orders');
 const PORT = Number(process.env.PORT) || 3000;
+activity.configure({
+  getPool: USE_PG ? getPgPool : null,
+  filePath: IS_VERCEL ? path.join('/tmp', 'activity.json') : path.join(ROOT, 'activity.json')
+});
+/** Registra actividad solo de clientes (lo que hace el admin no se guarda). */
+function track(req, user, type, detail = {}) {
+  if (!user || user.role === 'admin') return Promise.resolve();
+  return activity.record(user, [{ type, detail }], req);
+}
 const LINGERIE_CATALOGS = new Set(['Lencería 2026', 'Lupo Lingerie PV 2026']);
 const DEFAULT_LABELS = [
   { id: 'promo', name: 'Promoción', color: '#6b99de', promoTab: true },
@@ -1318,6 +1329,7 @@ app.use('/api/solicitud-mayorista', express.raw({ type: 'multipart/form-data', l
 app.get('/api/health', async (req, res) => {
   try {
     await dbReadyPromise();
+    await activity.prune();
     return res.json({
       ok: true,
       persistencia: USE_PG ? 'postgres' : (USE_REMOTE_DB ? 'db.json-remoto' : 'db.json'),
@@ -1439,7 +1451,7 @@ app.get('/brasil', sendHtmlIfAuth('catalogo-app.html', 'admin'));
 app.get('/brasil/pedido', sendHtmlIfAuth('pedido-brasil.html', 'admin'));
 app.get('/admin', sendHtmlIfAuth('admin.html', 'admin'));
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', async (req, res) => {
   const username = String(req.body?.username || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   const user = db.users.find(u => u.username.toLowerCase() === username);
@@ -1447,6 +1459,7 @@ app.post('/api/login', (req, res) => {
     return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
   }
   req.session = { username: user.username, userId: user.id };
+  await track(req, user, 'login');
   res.json({ user: publicUser(user) });
 });
 
@@ -1697,7 +1710,7 @@ function loginToken(user) {
   const sig = crypto.createHmac('sha256', sessionSecret()).update(`acceso.${payload}`).digest('base64url');
   return `${payload}.${sig}`;
 }
-function sendAcceso(req, res) {
+async function sendAcceso(req, res) {
   const [payload, sig] = String(req.params.token || '').split('.');
   const expected = payload ? crypto.createHmac('sha256', sessionSecret()).update(`acceso.${payload}`).digest('base64url') : '';
   let data = null;
@@ -1707,6 +1720,7 @@ function sendAcceso(req, res) {
   const user = data && data.e > Date.now() ? getUserById(data.u) : null;
   if (!user || user.role === 'admin') return res.redirect('/login');
   req.session = { username: user.username, userId: user.id };
+  await track(req, user, 'acceso');
   res.redirect('/');
 }
 app.get('/acceso/:token', sendAcceso);
@@ -1769,6 +1783,7 @@ app.post('/api/solicitud-mayorista', async (req, res) => {
     extra: { email, local, provincia, lineas }
   });
   await avisarSolicitud({ ...base, user, password, listName: list.name, resultado: 'Usuario creado automáticamente' });
+  await track(req, user, 'alta', { source: provincia });
 
   if (wantsJson) {
     return res.json({
@@ -1981,6 +1996,7 @@ app.post('/api/orders', requireAuth, async (req, res) => {
   const whatsappUrl = phone
     ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
     : '';
+  await track(req, req.user, 'pedido', { lines: items.length, units: qtyTotal, total: subtotal || null });
   res.json({
     token,
     excelUrl,
@@ -1994,7 +2010,7 @@ app.post('/api/orders', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/orders/export', requireAuth, (req, res) => {
+app.post('/api/orders/export', requireAuth, async (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
     const notes = String(req.body?.notes || '').trim().slice(0, 800);
@@ -2008,6 +2024,7 @@ app.post('/api/orders/export', requireAuth, (req, res) => {
       items,
       notes
     });
+    await track(req, req.user, 'excel', { lines: items.length, units: items.reduce((sum, item) => sum + item.qty, 0) });
     res.json(orderExcelPayload(filename, xlsx));
   } catch (err) {
     console.error('POST /api/orders/export', err);
@@ -2516,6 +2533,7 @@ app.get('/api/catalogs/:id/pdf', async (req, res) => {
   const user = getSessionUser(req);
   const list = user ? getListById(user.priceListId) : null;
   const discountPercent = user ? parseDiscountPercent(user.discountPercent) : 0;
+  await track(req, user, 'pdf', { catalog: catalog.name || catalog.title || catalog.id });
   await sendCustomCatalogPdf(req, res, catalog, {
     showPrices: Boolean(list),
     priceFor: p => {
@@ -2987,6 +3005,51 @@ app.post('/api/admin/lists/import', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('POST /api/admin/lists/import', err);
     res.status(500).json({ error: err.message || 'No se pudo importar la lista.' });
+  }
+});
+
+// Eventos que manda el navegador del cliente (visitas, productos vistos, carrito…).
+app.post('/api/activity', async (req, res) => {
+  const user = getSessionUser(req);
+  if (!user || user.role === 'admin') return res.status(204).end();
+  const events = (Array.isArray(req.body?.events) ? req.body.events : []).filter(e => activity.CLIENT_TYPES.has(e?.type));
+  await activity.record(user, events, req);
+  res.status(204).end();
+});
+
+app.get('/api/admin/activity', requireAdmin, async (req, res) => {
+  try {
+    const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
+    const [summary, events] = await Promise.all([
+      activity.summary(days),
+      activity.list({ userId: String(req.query.user || ''), limit: req.query.limit, before: Number(req.query.before) || 0 })
+    ]);
+    const userById = new Map(db.users.map(u => [u.id, u]));
+    res.json({
+      days,
+      users: db.users.filter(u => u.role !== 'admin').map(u => ({
+        id: u.id,
+        username: u.username,
+        name: u.name || '',
+        local: u.local || '',
+        provincia: u.provincia || '',
+        phone: u.phone || '',
+        createdAt: u.createdAt || null,
+        createdBy: u.createdBy || '',
+        priceListName: getListById(u.priceListId)?.name || null,
+        stats: summary[u.id] || { visitas: 0, productos: 0, carrito: 0, pdfs: 0, pedidos: 0, dias: 0, lastAt: null }
+      })),
+      events: events.map(e => {
+        const u = userById.get(e.userId);
+        const detail = { ...e.detail };
+        const p = detail.productId ? PRODUCT_BY_ID.get(detail.productId) : null;
+        if (p && !detail.name) detail.name = resolvedName(p);
+        return { ...e, detail, username: u?.username || '', userName: u?.name || '' };
+      })
+    });
+  } catch (err) {
+    console.error('GET /api/admin/activity', err);
+    res.status(500).json({ error: err.message || 'No se pudo leer la actividad.' });
   }
 });
 

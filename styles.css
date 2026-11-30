@@ -2352,3 +2352,28 @@ button, input, select, textarea { font-family: var(--font); }
   .access-strip-actions { width: 100%; }
   .access-strip-actions .btn { flex: 1; }
 }
+
+/* ---------- Admin: actividad de clientes ---------- */
+.activity-users tbody tr { cursor: pointer; }
+.activity-users tbody tr.selected { background: #eef4fb; }
+.activity-users td.num { font-variant-numeric: tabular-nums; }
+.activity-users .zero { color: #c4c4c4; }
+.activity-users .sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.activity-feed-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+.activity-feed-head .admin-section-title { margin: 0; }
+.activity-feed { list-style: none; margin: 0 0 14px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.activity-feed .day { padding: 8px 12px; background: var(--soft); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--line); }
+.activity-feed .ev { display: grid; grid-template-columns: 52px 26px 1fr; gap: 8px; align-items: baseline; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.activity-feed li:last-child { border-bottom: 0; }
+.activity-feed .ev time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.activity-feed .ev .ico { text-align: center; }
+.activity-feed .ev .who { font-weight: 700; margin-right: 6px; }
+.activity-feed .ev .who button { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.activity-feed .ev .meta { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.activity-feed .ev.strong { background: #f1faf4; }
+.activity-feed .empty { padding: 16px 12px; color: var(--muted); font-size: 13px; }
+@media (max-width: 720px) {
+  .activity-feed .ev { grid-template-columns: 44px 22px 1fr; padding: 8px 10px; }
+}
+.toolbar .label-check input[type="checkbox"] { min-width: 0; padding: 0; }
+.toolbar .label-check { white-space: nowrap; }
