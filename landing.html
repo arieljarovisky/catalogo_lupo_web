@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="preload" as="image" href="/assets/landing/hero-sport.webp">
-  <link rel="stylesheet" href="/landing.css?v=3">
+  <link rel="preload" as="image" href="/assets/landing/hero-lenceria.webp">
+  <link rel="stylesheet" href="/landing.css?v=4">
 </head>
 <body>
   <div class="lp-topbar" aria-label="Información">
@@ -54,10 +54,10 @@
         <p class="lp-hero-login">¿Ya sos cliente? <a href="/login">Ingresá para ver tus precios</a></p>
       </div>
       <div class="lp-hero-media">
-        <img src="/assets/landing/hero-sport.webp" alt="Modelo con conjunto deportivo Lupo Sport" width="1100" height="1456">
+        <img src="/assets/landing/hero-lenceria.webp" alt="Modelos con corpiños y bombachas Lupo" width="1100" height="1375">
         <div class="lp-hero-tag">
-          <b>Lupo Sport</b>
-          <span>Nueva colección</span>
+          <b>Lencería y corsetería</b>
+          <span>Colección 2026</span>
         </div>
       </div>
     </section>
@@ -110,7 +110,7 @@
         <div class="lp-video-frame" id="lpVideoFrame">
           <!-- Para mostrar un video real, poné su URL (mp4) en data-video-src: reemplaza la foto por el video. -->
           <div class="lp-video-placeholder" data-video-src="">
-            <img src="/assets/landing/band-medias.webp" alt="Medias deportivas Lupo" loading="lazy">
+            <img src="/assets/landing/band-boxers.webp" alt="Bóxer Lupo sin costura" loading="lazy">
           </div>
         </div>
       </div>
@@ -354,7 +354,7 @@
       if (src) {
         var v = document.createElement('video');
         v.src = src; v.controls = true; v.playsInline = true; v.preload = 'metadata';
-        v.poster = '/assets/landing/band-medias.webp';
+        v.poster = '/assets/landing/band-boxers.webp';
         ph.replaceWith(v);
       }
     })();
