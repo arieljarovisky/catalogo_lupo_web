@@ -1435,7 +1435,7 @@ app.get('/sitemap.xml', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.type('application/xml').send(seo.renderSitemap(seo.siteBaseUrl(req, IS_VERCEL), publicSeoIndex()));
 });
-app.get('/brasil', sendHtmlIfAuth('index.html', 'admin'));
+app.get('/brasil', sendHtmlIfAuth('catalogo-app.html', 'admin'));
 app.get('/brasil/pedido', sendHtmlIfAuth('pedido-brasil.html', 'admin'));
 app.get('/admin', sendHtmlIfAuth('admin.html', 'admin'));
 
