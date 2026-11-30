@@ -177,3 +177,43 @@ h1, h2, h3 { margin: 0; font-weight: 500; letter-spacing: -.01em; }
   .lp-benefits, .lp-steps { grid-template-columns: 1fr; }
   .lp-footer-inner { grid-template-columns: 1fr; gap: 28px; }
 }
+
+/* Alta mayorista (formulario propio, crea el usuario en el momento) */
+[id] { scroll-margin-top: 80px; }
+.lp-alta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
+.lp-alta-copy h2 { font-size: clamp(28px, 3.4vw, 42px); line-height: 1.15; }
+.lp-alta-lead { color: var(--muted); font-size: 17px; line-height: 1.6; font-weight: 300; margin: 16px 0 32px; max-width: 480px; }
+.lp-steps-v { grid-template-columns: 1fr; gap: 22px; }
+.lp-steps-v li { display: flex; gap: 18px; text-align: left; padding: 0; }
+.lp-steps-v span { flex: 0 0 auto; margin: 0; width: 42px; height: 42px; font-size: 16px; }
+.lp-steps-v h3 { font-size: 17px; margin-bottom: 4px; }
+.lp-steps-v p { margin: 0; max-width: none; }
+.lp-form-card { border: 1px solid var(--line); border-radius: 14px; padding: 32px; background: #fff; box-shadow: 0 20px 50px rgba(0,0,0,.06); }
+.lp-form-card h3 { font-size: 22px; margin-bottom: 22px; }
+.lp-field { display: grid; gap: 6px; margin: 0 0 16px; border: 0; padding: 0; min-width: 0; }
+.lp-field label, .lp-field legend { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #444; padding: 0; margin-bottom: 6px; }
+.lp-field input, .lp-field select { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid #d8d8d8; border-radius: 6px; background: #fff; color: var(--text); }
+.lp-field input:focus, .lp-field select:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(17,17,17,.08); }
+.lp-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lp-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+.lp-check { position: relative; cursor: pointer; text-transform: none !important; letter-spacing: 0 !important; margin: 0 !important; }
+.lp-check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.lp-check span { display: inline-block; padding: 8px 14px; border: 1px solid #d8d8d8; border-radius: 99px; font-size: 14px; font-weight: 400; color: var(--text); transition: all .15s; }
+.lp-check input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
+.lp-check input:focus-visible + span { box-shadow: 0 0 0 3px rgba(17,17,17,.15); }
+.lp-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.lp-btn-block { width: 100%; }
+.lp-btn:disabled { opacity: .6; cursor: wait; }
+.lp-form-msg { margin: 0 0 14px; padding: 12px 14px; border-radius: 6px; background: #fdecec; color: #9b1c1c; font-size: 14px; }
+.lp-form-foot { text-align: center; margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+.lp-form-foot a { color: var(--ink); font-weight: 600; }
+.lp-form-ok p { color: var(--muted); line-height: 1.6; }
+.lp-cred { display: grid; gap: 10px; margin: 18px 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 15px; }
+.lp-cred b { font-family: ui-monospace, Menlo, monospace; font-size: 17px; letter-spacing: .03em; }
+@media (max-width: 1000px) {
+  .lp-alta-grid { grid-template-columns: 1fr; gap: 40px; }
+}
+@media (max-width: 640px) {
+  .lp-form-card { padding: 22px 18px; }
+  .lp-field-row { grid-template-columns: 1fr; gap: 0; }
+}

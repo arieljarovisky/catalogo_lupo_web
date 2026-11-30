@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="preload" as="image" href="/assets/landing/hero-sport.webp">
-  <link rel="stylesheet" href="/landing.css?v=1">
+  <link rel="stylesheet" href="/landing.css?v=2">
 </head>
 <body>
   <div class="lp-topbar" aria-label="Información">
@@ -31,11 +31,11 @@
       <nav class="lp-nav" aria-label="Secciones">
         <a href="#categorias">Categorías</a>
         <a href="#por-que-lupo">Por qué Lupo</a>
-        <a href="#como-funciona">Cómo comprar</a>
+        <a href="#alta">Ser mayorista</a>
         <a href="/catalogo">Catálogo</a>
       </nav>
       <div class="lp-header-actions">
-        <a class="lp-btn lp-btn-ghost lp-hide-sm" href="https://lupo.ar/mayorista" target="_blank" rel="noopener">Quiero ser mayorista</a>
+        <a class="lp-btn lp-btn-ghost lp-hide-sm" href="#alta">Quiero ser mayorista</a>
         <a class="lp-btn lp-btn-black" href="/login">Ingresar</a>
       </div>
     </div>
@@ -49,7 +49,7 @@
         <p class="lp-lead">Ropa interior, lencería, medias, deportivo y pijamas Lupo para tu comercio. Mirá todo el catálogo con fotos, colores y talles, y hacé tus pedidos online con tu lista de precios.</p>
         <div class="lp-actions">
           <a class="lp-btn lp-btn-black lp-btn-lg" href="/catalogo">Ver catálogo</a>
-          <a class="lp-btn lp-btn-outline lp-btn-lg" href="https://lupo.ar/mayorista" target="_blank" rel="noopener">Quiero ser mayorista</a>
+          <a class="lp-btn lp-btn-outline lp-btn-lg" href="#alta">Quiero ser mayorista</a>
         </div>
         <p class="lp-hero-login">¿Ya sos cliente? <a href="/login">Ingresá para ver tus precios</a></p>
       </div>
@@ -171,16 +171,96 @@
       </div>
     </section>
 
-    <section class="lp-section" id="como-funciona">
-      <div class="lp-section-head">
-        <p class="lp-eyebrow">Cómo comprar</p>
-        <h2>Empezá a vender Lupo en 3 pasos</h2>
+    <section class="lp-section lp-alta" id="como-funciona">
+      <div class="lp-alta-grid">
+        <div class="lp-alta-copy">
+          <p class="lp-eyebrow">Alta mayorista</p>
+          <h2>Empezá a vender Lupo hoy</h2>
+          <p class="lp-alta-lead">Completá tus datos y te creamos el usuario en el momento. Entrás directo al catálogo con los precios de tu zona.</p>
+          <ol class="lp-steps lp-steps-v">
+            <li><span>1</span><div><h3>Completá el formulario</h3><p>Los datos de tu comercio, en menos de un minuto.</p></div></li>
+            <li><span>2</span><div><h3>Recibí tu usuario</h3><p>Lo ves en pantalla apenas enviás el formulario.</p></div></li>
+            <li><span>3</span><div><h3>Hacé tu pedido</h3><p>Elegís talles y colores y lo enviás online. Pedido mínimo $ 200.000 + IVA.</p></div></li>
+          </ol>
+        </div>
+        <div class="lp-form-card" id="alta">
+          <form id="altaForm" action="/api/solicitud-mayorista" method="post" novalidate>
+            <h3>Quiero ser mayorista</h3>
+            <div class="lp-field">
+              <label for="fNombre">Nombre y apellido</label>
+              <input id="fNombre" name="nombre" autocomplete="name" required minlength="3" maxlength="80">
+            </div>
+            <div class="lp-field">
+              <label for="fLocal">Local o Instagram</label>
+              <input id="fLocal" name="local" placeholder="Ej: Lencería Sofía o @lenceriasofia" maxlength="120">
+            </div>
+            <div class="lp-field-row">
+              <div class="lp-field">
+                <label for="fWhatsapp">WhatsApp</label>
+                <input id="fWhatsapp" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" placeholder="11 2345 6789" required>
+              </div>
+              <div class="lp-field">
+                <label for="fProvincia">Provincia</label>
+                <select id="fProvincia" name="provincia" required>
+                <option value="">Elegí</option>
+                <option>Buenos Aires</option>
+                <option>CABA</option>
+                <option>Catamarca</option>
+                <option>Chaco</option>
+                <option>Chubut</option>
+                <option>Córdoba</option>
+                <option>Corrientes</option>
+                <option>Entre Ríos</option>
+                <option>Formosa</option>
+                <option>Jujuy</option>
+                <option>La Pampa</option>
+                <option>La Rioja</option>
+                <option>Mendoza</option>
+                <option>Misiones</option>
+                <option>Neuquén</option>
+                <option>Río Negro</option>
+                <option>Salta</option>
+                <option>San Juan</option>
+                <option>San Luis</option>
+                <option>Santa Cruz</option>
+                <option>Santa Fe</option>
+                <option>Santiago del Estero</option>
+                <option>Tierra del Fuego</option>
+                <option>Tucumán</option>
+                </select>
+              </div>
+            </div>
+            <div class="lp-field">
+              <label for="fEmail">Email</label>
+              <input id="fEmail" name="email" type="email" autocomplete="email" required maxlength="120">
+            </div>
+            <fieldset class="lp-field">
+              <legend>Líneas que te interesan</legend>
+              <div class="lp-checks">
+                <label class="lp-check"><input type="checkbox" name="lineas" value="Lencería"><span>Lencería</span></label>
+                <label class="lp-check"><input type="checkbox" name="lineas" value="Boxers y slips"><span>Boxers y slips</span></label>
+                <label class="lp-check"><input type="checkbox" name="lineas" value="Medias"><span>Medias</span></label>
+                <label class="lp-check"><input type="checkbox" name="lineas" value="Deportivo"><span>Deportivo</span></label>
+                <label class="lp-check"><input type="checkbox" name="lineas" value="Pijamas"><span>Pijamas</span></label>
+                <label class="lp-check"><input type="checkbox" name="lineas" value="Fajas y modeladores"><span>Fajas y modeladores</span></label>
+              </div>
+            </fieldset>
+            <div class="lp-hp" aria-hidden="true">
+              <label for="fWeb">No completar</label>
+              <input id="fWeb" name="_honey" tabindex="-1" autocomplete="off">
+            </div>
+            <p class="lp-form-msg" id="altaMsg" role="alert" hidden></p>
+            <button class="lp-btn lp-btn-black lp-btn-lg lp-btn-block" type="submit" id="altaBtn">Crear mi cuenta mayorista</button>
+            <p class="lp-form-foot">¿Ya tenés usuario? <a href="/login">Ingresá</a></p>
+          </form>
+          <div class="lp-form-ok" id="altaOk" hidden>
+            <h3>¡Listo! Ya tenés tu cuenta</h3>
+            <p id="altaOkHello">Ya podés ver los precios mayoristas y armar tu pedido. Guardá estos datos para volver a entrar:</p>
+            <div class="lp-cred"><span>Usuario: <b id="altaUser"></b></span><span>Contraseña: <b id="altaPass"></b></span></div>
+            <a class="lp-btn lp-btn-black lp-btn-lg lp-btn-block" id="altaEnter" href="/login">Entrar al catálogo</a>
+          </div>
+        </div>
       </div>
-      <ol class="lp-steps">
-        <li><span>1</span><h3>Completá el formulario</h3><p>Dejanos los datos de tu comercio en lupo.ar/mayorista.</p></li>
-        <li><span>2</span><h3>Recibí tu usuario</h3><p>Te llega el acceso al catálogo con tu lista de precios.</p></li>
-        <li><span>3</span><h3>Hacé tu pedido</h3><p>Elegís talles y colores, y lo enviás online. Pedido mínimo $ 200.000 + IVA.</p></li>
-      </ol>
     </section>
 
     <section class="lp-cta">
@@ -188,7 +268,7 @@
         <h2>¿Tenés un comercio? Sumá Lupo a tu vidriera.</h2>
         <p>Pedí tu alta mayorista y empezá a comprar hoy.</p>
         <div class="lp-actions lp-actions-center">
-          <a class="lp-btn lp-btn-white lp-btn-lg" href="https://lupo.ar/mayorista" target="_blank" rel="noopener">Quiero ser mayorista</a>
+          <a class="lp-btn lp-btn-white lp-btn-lg" href="#alta">Quiero ser mayorista</a>
           <a class="lp-btn lp-btn-outline-light lp-btn-lg" href="/login">Ya tengo usuario</a>
         </div>
       </div>
@@ -211,7 +291,7 @@
       </div>
       <div>
         <h4>Mayoristas</h4>
-        <a href="https://lupo.ar/mayorista" target="_blank" rel="noopener">Quiero ser mayorista</a>
+        <a href="#alta">Quiero ser mayorista</a>
         <a href="/login">Ingresar</a>
         <a href="https://lupo.ar" target="_blank" rel="noopener">Tienda lupo.ar</a>
         <a href="https://www.instagram.com/lupoargentina/" target="_blank" rel="noopener">Instagram</a>
@@ -223,6 +303,54 @@
   <script>
     (function () {
       document.getElementById('lpYear').textContent = String(new Date().getFullYear());
+      var form = document.getElementById('altaForm');
+      if (form && window.fetch) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var msg = document.getElementById('altaMsg');
+          var btn = document.getElementById('altaBtn');
+          var fd = new FormData(form);
+          var data = {};
+          fd.forEach(function (v, k) { if (k !== 'lineas') data[k] = String(v).trim(); });
+          data.lineas = fd.getAll('lineas').join(', ');
+          msg.hidden = true;
+          if (!form.checkValidity()) {
+            msg.textContent = 'Completá nombre, WhatsApp, email y provincia.';
+            msg.hidden = false;
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = 'Creando tu cuenta…';
+          fetch('/api/solicitud-mayorista', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify(data)
+          }).then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+            .then(function (res) {
+              if (res && res.ok && res.username) {
+                document.getElementById('altaUser').textContent = res.username;
+                document.getElementById('altaPass').textContent = res.password;
+                if (res.loginUrl) document.getElementById('altaEnter').href = res.loginUrl;
+                var first = (data.nombre || '').split(' ')[0];
+                if (first) document.getElementById('altaOkHello').textContent = 'Hola ' + first + ', ya podés ver los precios mayoristas y armar tu pedido. Guardá estos datos para volver a entrar:';
+                form.hidden = true;
+                document.getElementById('altaOk').hidden = false;
+              } else if (res && res.ok) {
+                form.hidden = true;
+                document.getElementById('altaOk').hidden = false;
+                document.getElementById('altaOk').innerHTML = '<h3>Recibimos tus datos</h3><p>Te vamos a contactar a la brevedad.</p>';
+              } else {
+                msg.textContent = (res && res.error) || 'No pudimos enviar el formulario. Probá de nuevo.';
+                msg.hidden = false;
+              }
+            })
+            .catch(function () {
+              msg.textContent = 'No pudimos enviar el formulario. Revisá tu conexión y probá de nuevo.';
+              msg.hidden = false;
+            })
+            .then(function () { btn.disabled = false; btn.textContent = 'Crear mi cuenta mayorista'; });
+        });
+      }
       var ph = document.querySelector('.lp-video-placeholder');
       var src = ph && ph.getAttribute('data-video-src');
       if (src) {
