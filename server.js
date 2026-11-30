@@ -1554,9 +1554,12 @@ function zonaForProvincia(provincia) {
 function phoneKey(phone) {
   return String(phone || '').replace(/\D/g, '').slice(-10);
 }
+// El formulario de lupo.ar usa nombres con espacios ("Nombre y apellido"); FormSubmit los pasaba a guiones bajos.
 function field(body, ...names) {
+  const norm = k => plainKey(String(k).replace(/[\s_]+/g, ''));
   for (const name of names) {
-    const v = body?.[name];
+    const key = Object.keys(body || {}).find(k => norm(k) === norm(name));
+    const v = key === undefined ? undefined : body[key];
     if (v != null && String(v).trim()) return String(Array.isArray(v) ? v.join(', ') : v).trim();
   }
   return '';
