@@ -100,7 +100,7 @@ h1, h2, h3 { margin: 0; font-weight: 500; letter-spacing: -.01em; }
 .lp-video-frame { border-radius: 14px; overflow: hidden; aspect-ratio: 16 / 10; background: #222; }
 .lp-video-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .lp-video-placeholder { position: relative; width: 100%; height: 100%; }
-.lp-video-placeholder img { width: 100%; height: 100%; object-fit: cover; opacity: .75; }
+.lp-video-placeholder img { width: 100%; height: 100%; object-fit: cover; }
 .lp-play { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: rgba(255,255,255,.92); display: grid; place-items: center; }
 .lp-play svg { width: 30px; height: 30px; fill: var(--ink); margin-left: 4px; }
 .lp-video-note { position: absolute; left: 16px; bottom: 14px; font-size: 12px; letter-spacing: .08em; background: rgba(0,0,0,.6); padding: 6px 10px; border-radius: 4px; }
