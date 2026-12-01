@@ -35,6 +35,65 @@ const customCatalogPdfs = new Map();
 // Visitante sin usuario: ve el catálogo pero no precios ni pedidos.
 let contactUrl = '';
 
+// Registro de actividad del cliente (lo ve el admin en /admin → Actividad). Los admins no se registran.
+const activityLog = (() => {
+  const LAST_SEEN_KEY = 'lupo.activity.lastSeen';
+  const VISIT_GAP_MS = 30 * 60 * 1000;
+  let queue = [];
+  let timer = null;
+  let lastProductId = '';
+  const enabled = () => Boolean(currentUser && currentUser.role !== 'admin' && !brasilMode);
+  function flush() {
+    clearTimeout(timer);
+    timer = null;
+    if (!queue.length) return;
+    const body = JSON.stringify({ events: queue.splice(0) });
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon('/api/activity', new Blob([body], { type: 'application/json' }))) return;
+    } catch {}
+    fetch('/api/activity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true, credentials: 'same-origin' }).catch(() => {});
+  }
+  function track(type, detail = {}) {
+    if (!enabled()) return;
+    if (type === 'producto') {
+      if (detail.productId === lastProductId) return;
+      lastProductId = detail.productId;
+    }
+    queue.push({ type, detail, at: new Date().toISOString() });
+    try { localStorage.setItem(LAST_SEEN_KEY, String(Date.now())); } catch {}
+    if (queue.length >= 20) flush();
+    else if (!timer) timer = setTimeout(flush, 4000);
+  }
+  // Una "visita" = abrir el catálogo después de 30 minutos sin actividad.
+  function visit() {
+    if (!enabled()) return;
+    let last = 0;
+    try { last = Number(localStorage.getItem(LAST_SEEN_KEY)) || 0; } catch {}
+    if (Date.now() - last > VISIT_GAP_MS) track('visita');
+    else try { localStorage.setItem(LAST_SEEN_KEY, String(Date.now())); } catch {}
+  }
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  addEventListener('pagehide', flush);
+  return { track, visit, flush };
+})();
+let lastTrackedSearch = '';
+const trackSearchSoon = (() => {
+  let t = null;
+  return () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const q = String(state.search || '').trim();
+      if (q.length < 2 || q === lastTrackedSearch) return;
+      lastTrackedSearch = q;
+      activityLog.track('busqueda', { query: q, results: filtered().length });
+    }, 1500);
+  };
+})();
+function trackCatalogChoice() {
+  if (state.promos) activityLog.track('catalogo', { catalog: 'Promociones' });
+  else if (state.catalog) activityLog.track('catalogo', { catalog: catalogLabel(state.catalog) });
+}
+
 function cartStorageKey() {
   const mode = brasilMode ? 'brasil' : 'mayorista';
   return `lupo-cart-v2-${mode}-${currentUser?.username || 'anon'}`;
@@ -397,6 +456,7 @@ function selectCatalog(catalogName) {
   }
   syncState();
   render();
+  trackCatalogChoice();
 }
 // Links de la landing: /catalogo?catalogo=lenceria abre el catálogo ya filtrado.
 const CATALOG_PARAM_ALIASES = { deportivo: ['deportivo', 'sport', 'deporte'], boxers: ['boxers', 'boxer', 'slips'] };
@@ -734,6 +794,7 @@ async function init() {
   }
   applyAccessMode();
   if (currentUser) $('userName').textContent = currentUser.name || currentUser.username;
+  activityLog.visit();
 
   const admin = isAdmin();
   if ($('adminLink')) $('adminLink').hidden = !admin;
@@ -806,6 +867,7 @@ async function init() {
     e.preventDefault();
     syncState();
     render();
+    trackSearchSoon();
   });
   const applyFilters = () => {
     syncState();
@@ -821,6 +883,9 @@ async function init() {
       }
       if (id === 'search' || id === 'codes') applyFiltersSoon();
       else applyFilters();
+      if (id === 'search') trackSearchSoon();
+      if (id === 'catalogFilter') trackCatalogChoice();
+      if (id === 'categoryFilter' && state.category) activityLog.track('catalogo', { catalog: `Categoría: ${translateText(state.category)}` });
     });
   });
   $('grid').addEventListener('click', e => {
@@ -1422,6 +1487,7 @@ function openModal(id) {
     try { history.replaceState(null, '', p.url); } catch {}
   }
   if (!brasilMode && p.url) document.title = `${productDisplayName(p)} (${p.code}) | Lupo mayorista`;
+  activityLog.track('producto', { productId: p.id, code: p.code, name: productDisplayName(p), catalog: catalogLabel(p.catalog) });
 }
 const productPageTitle = { saved: '' };
 function closeModal() {
@@ -1500,6 +1566,7 @@ function onAddToCart(e) {
     cart.push(incoming);
   }
   saveCart();
+  activityLog.track('carrito', { productId: p.id, code: p.code, name: productDisplayName(p), size, color: colorName || colorCode, qty });
   showCartMsg(capped ? `Se agregaron ${qty} u. (máximo disponible).` : `Agregado: ${qty} u.`);
   $('cartQty').value = 1;
   syncStockHint();
@@ -1576,6 +1643,8 @@ function onCartItemsClick(e) {
   if (!removeBtn) return;
   const index = Number(removeBtn.dataset.remove);
   if (!Number.isInteger(index)) return;
+  const removed = cart[index];
+  if (removed) activityLog.track('quitar', { productId: removed.productId, code: removed.code, name: removed.name, size: removed.size, color: removed.colorName || removed.colorCode, qty: removed.qty });
   cart.splice(index, 1);
   saveCart();
   renderCart();
@@ -1594,6 +1663,7 @@ function onCartItemsChange(e) {
 function clearCart() {
   if (!cart.length) return;
   if (!confirm('¿Vaciar todo el pedido?')) return;
+  activityLog.track('quitar', { name: 'Vació el pedido', lines: cart.length, units: cart.reduce((sum, item) => sum + (Number(item.qty) || 0), 0) });
   cart = [];
   saveCart();
   renderCart();
