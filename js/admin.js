@@ -1706,7 +1706,11 @@ async function init() {
     if ($('apiKey')) {
       $('apiKey').value = settings.apiKey || '';
       $('apiUrl').textContent = settings.apiUrl || '/api/v1/brasil/products';
-      if (settings.apiKeyFromEnv) $('apiKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable CATALOG_API_KEY.)');
+      if (settings.apiKeyFromEnv) {
+        $('apiKey').readOnly = true;
+        $('saveApiKey').hidden = true;
+        $('apiKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable CATALOG_API_KEY: para cambiarla, cambiala ahí.)');
+      }
     }
     $('solicitudEmail').value = settings.solicitudEmail || '';
     $('solicitudUrl').value = settings.solicitudUrl || '';
@@ -1718,6 +1722,13 @@ async function init() {
   $('copyBotKey').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('botKey').value); showFlash('Clave copiada.'); }
     catch { $('botKey').select(); }
+  });
+  $('saveApiKey')?.addEventListener('click', async () => {
+    try {
+      const saved = await api('/api/admin/settings', { method: 'PATCH', body: { apiKey: $('apiKey').value } });
+      $('apiKey').value = saved.apiKey || $('apiKey').value;
+      showFlash('Clave de la API guardada. La anterior deja de funcionar.');
+    } catch (err) { showFlash(err.message, true); }
   });
   $('copyApiKey')?.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('apiKey').value); showFlash('Clave copiada.'); }

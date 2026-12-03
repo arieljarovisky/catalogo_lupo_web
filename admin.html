@@ -382,10 +382,11 @@
         <div class="field" style="grid-column: 1 / -1;">
           <label for="apiKey">Clave de la API del catálogo Brasil</label>
           <div style="display:flex;gap:8px;">
-            <input id="apiKey" readonly style="flex:1;font-family:monospace;">
+            <input id="apiKey" autocomplete="off" spellcheck="false" style="flex:1;font-family:monospace;">
             <button class="btn" type="button" id="copyApiKey">Copiar</button>
+            <button class="btn btn-black" type="button" id="saveApiKey">Guardar clave</button>
           </div>
-          <p class="muted" id="apiKeyHelp" style="margin:6px 0 0;font-size:12px;">Para consultar los productos del catálogo Brasil (con FOB y stock) desde otro sistema: <code id="apiUrl"></code> con el header <b>x-api-key</b>. No la compartas.</p>
+          <p class="muted" id="apiKeyHelp" style="margin:6px 0 0;font-size:12px;">Para consultar los productos del catálogo Brasil (con FOB y stock) desde otro sistema: <code id="apiUrl"></code> con el header <b>x-api-key</b>. Podés usar la que se generó o escribir la tuya (mínimo 16 caracteres) y tocar Guardar clave. No la compartas.</p>
         </div>
       </form>
 
