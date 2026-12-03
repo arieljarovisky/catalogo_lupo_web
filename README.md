@@ -76,3 +76,17 @@ También acepta JSON (`fetch`) y responde `{ ok, username, password, url }`; COR
   se encuentran no entran al pedido de LupoHub y quedan en el log; el Excel de WhatsApp sigue teniendo todo.
 - El cliente se busca en LupoHub por teléfono, email o nombre; si no existe se da de alta.
 - Si LupoHub falla, el pedido igual sale por WhatsApp. Para apagarlo: `LUPOHUB_ORDERS=off`.
+
+## API del catálogo Brasil (solo lectura)
+
+`GET /api/v1/brasil/products` devuelve en JSON los mismos productos que se ven en `/brasil`, con FOB (USD) y stock.
+
+- Clave: en `/admin` → WhatsApp → "Clave de la API del catálogo Brasil" (o fijala con la variable `CATALOG_API_KEY`).
+- Mandala en el header `x-api-key: <clave>` o `Authorization: Bearer <clave>`.
+- Filtros opcionales: `catalog` (nombre exacto), `code` (empieza con), `q` (texto libre), `origin` (`brasil` o `local`).
+
+```bash
+curl -H "x-api-key: TU_CLAVE" "https://catalogo.lupo.ar/api/v1/brasil/products?origin=brasil"
+```
+
+Respuesta: `{ total, generatedAt, catalogs: [{ catalog, count }], products: [{ id, code, name, category, catalog, origin, fobUsd, stock, sizes, colors, image, images, pdf, page, description, tech, badge, ... }] }`. Las URLs de imágenes y PDF vienen absolutas.

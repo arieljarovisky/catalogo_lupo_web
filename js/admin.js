@@ -1703,6 +1703,11 @@ async function init() {
       sel.value = settings[id] || '';
     }
     $('botKey').value = settings.botKey || '';
+    if ($('apiKey')) {
+      $('apiKey').value = settings.apiKey || '';
+      $('apiUrl').textContent = settings.apiUrl || '/api/v1/brasil/products';
+      if (settings.apiKeyFromEnv) $('apiKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable CATALOG_API_KEY.)');
+    }
     $('solicitudEmail').value = settings.solicitudEmail || '';
     $('solicitudUrl').value = settings.solicitudUrl || '';
     if (settings.botKeyFromEnv) $('botKeyHelp').insertAdjacentText('beforeend', ' (Viene de la variable BOT_API_KEY de Vercel.)');
@@ -1713,6 +1718,10 @@ async function init() {
   $('copyBotKey').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('botKey').value); showFlash('Clave copiada.'); }
     catch { $('botKey').select(); }
+  });
+  $('copyApiKey')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('apiKey').value); showFlash('Clave copiada.'); }
+    catch { $('apiKey').select(); }
   });
   $('botForm').addEventListener('submit', async e => {
     e.preventDefault();

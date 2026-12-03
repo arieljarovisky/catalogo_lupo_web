@@ -379,6 +379,14 @@
           </div>
           <p class="muted" id="botKeyHelp" style="margin:6px 0 0;font-size:12px;">Pegala en Railway → proyecto lupo-whatsapp-bot → servicio whatsapp-bot → Variables, con el nombre <b>CATALOG_BOT_KEY</b>. No la compartas.</p>
         </div>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="apiKey">Clave de la API del catálogo Brasil</label>
+          <div style="display:flex;gap:8px;">
+            <input id="apiKey" readonly style="flex:1;font-family:monospace;">
+            <button class="btn" type="button" id="copyApiKey">Copiar</button>
+          </div>
+          <p class="muted" id="apiKeyHelp" style="margin:6px 0 0;font-size:12px;">Para consultar los productos del catálogo Brasil (con FOB y stock) desde otro sistema: <code id="apiUrl"></code> con el header <b>x-api-key</b>. No la compartas.</p>
+        </div>
       </form>
 
       <form id="solicitudForm" class="list-form" style="grid-template-columns: 1fr auto; margin-top:24px;">
