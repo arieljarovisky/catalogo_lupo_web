@@ -1818,6 +1818,9 @@ app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     botKey: key,
     botKeyError,
     botKeyFromEnv: Boolean(String(process.env.BOT_API_KEY || '').trim()),
+    apiKey: await catalogApiKey().catch(() => ''),
+    apiKeyFromEnv: Boolean(String(process.env.CATALOG_API_KEY || '').trim()),
+    apiUrl: `${publicBaseUrl(req)}/api/v1/brasil/products`,
     solicitudEmail: db.settings?.solicitudEmail || '',
     solicitudUrl: `${publicBaseUrl(req)}/api/solicitud-mayorista`
   });
@@ -2241,6 +2244,76 @@ app.get('/api/admin/catalog-brasil', requireAdmin, async (req, res) => {
     catalogs: catalogSummaries(items),
     labels: db.customLabels || [],
     mode: 'brasil'
+  });
+});
+
+// ---------- API de solo lectura del catálogo Brasil ----------
+// Para consultar desde otros sistemas los mismos productos que se ven en /brasil (con FOB y stock).
+// Se autentica con la clave de /admin → WhatsApp → "Clave de la API" (o la variable CATALOG_API_KEY),
+// en el header "x-api-key" o "Authorization: Bearer <clave>".
+async function catalogApiKey() {
+  const env = String(process.env.CATALOG_API_KEY || '').trim();
+  if (env) return env;
+  db.settings = db.settings || {};
+  if (!db.settings.catalogApiKey) {
+    db.settings.catalogApiKey = crypto.randomBytes(24).toString('base64url');
+    await saveDb(db, { kv: ['settings'] });
+  }
+  return db.settings.catalogApiKey;
+}
+
+async function requireApiKey(req, res, next) {
+  const bearer = String(req.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
+  const got = String(req.get('x-api-key') || (bearer ? bearer[1] : '')).trim();
+  let want = '';
+  try { want = await catalogApiKey(); } catch { return res.status(503).json({ error: 'API no disponible' }); }
+  if (!got || got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) {
+    return res.status(401).json({ error: 'Clave de API incorrecta' });
+  }
+  next();
+}
+
+function absoluteUrl(base, value) {
+  const v = String(value || '');
+  if (!v || /^https?:\/\//i.test(v)) return v;
+  return `${base}/${v.replace(/^\/+/, '')}`;
+}
+
+app.get('/api/v1/brasil/products', requireApiKey, async (req, res) => {
+  const base = publicBaseUrl(req);
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const catalog = norm(req.query.catalog);
+  const code = norm(req.query.code);
+  const q = norm(req.query.q);
+  const origin = norm(req.query.origin);
+  const lupohubIndex = await loadLupohubIndex();
+  const products = [];
+  for (const p of PRODUCTS) {
+    const item = catalogProduct(p, null, { includeFob: true, stock: effectiveStock(p, lupohubIndex) });
+    item.origin = productOrigin(p);
+    if (catalog && norm(item.catalog) !== catalog) continue;
+    if (code && !norm(item.code).startsWith(code)) continue;
+    if (origin && item.origin !== origin) continue;
+    if (q && !norm(`${item.code} ${item.name} ${item.category} ${item.catalog}`).includes(q)) continue;
+    delete item.priceArs;
+    delete item.priceArsOriginal;
+    delete item.hasCustomImage;
+    item.pdf = absoluteUrl(base, item.pdf);
+    item.image = absoluteUrl(base, item.image);
+    item.images = (item.images || []).map(u => absoluteUrl(base, u));
+    item.colors = (item.colors || []).map(c => ({
+      code: c.code, name: c.name, hex: c.hex,
+      image: absoluteUrl(base, c.image),
+      images: (c.images || []).map(u => absoluteUrl(base, u))
+    }));
+    products.push(item);
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  sendGzipJson(req, res, {
+    total: products.length,
+    generatedAt: new Date().toISOString(),
+    catalogs: catalogSummaries(products).map(c => ({ catalog: c.catalog, count: c.count })),
+    products
   });
 });
 
