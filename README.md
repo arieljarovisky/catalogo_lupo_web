@@ -67,3 +67,12 @@ También acepta JSON (`fetch`) y responde `{ ok, username, password, url }`; COR
   `CATALOG_STOCK_API_KEY` en LupoHub) el stock se lee de LupoHub cada minuto y se cruza por
   código de artículo, color y talle. Los productos que no se encuentran usan el stock cargado a mano.
   En `/admin` (pestaña Argentina) aparece cuántos productos se encontraron y cuáles no.
+
+## Pedidos a LupoHub
+
+- Con las mismas variables (`LUPOHUB_API_URL` y `LUPOHUB_API_KEY`), cada pedido que el cliente manda por
+  WhatsApp también se carga en LupoHub (`POST /api/catalog-orders`) en estado **Pendiente confirmación admin**.
+- Las líneas se cruzan con las variantes de LupoHub igual que el stock (código, color y talle). Las que no
+  se encuentran no entran al pedido de LupoHub y quedan en el log; el Excel de WhatsApp sigue teniendo todo.
+- El cliente se busca en LupoHub por teléfono, email o nombre; si no existe se da de alta.
+- Si LupoHub falla, el pedido igual sale por WhatsApp. Para apagarlo: `LUPOHUB_ORDERS=off`.

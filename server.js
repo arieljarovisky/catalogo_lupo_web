@@ -39,6 +39,7 @@ const {
   lupohubStatus,
   normSize
 } = require('./lib/lupohub-stock');
+const { sendOrderToLupohub } = require('./lib/lupohub-orders');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const ROOT = __dirname;
@@ -1918,8 +1919,10 @@ function parseMayoristaOrderItems(incoming, user) {
     const qty = Math.max(1, Math.min(9999, parseInt(raw?.qty, 10) || 0));
     if (!code || !qty) continue;
     // El precio no se toma del navegador: se recalcula con la lista del cliente.
-    const price = priceFor(String(raw?.productId || '').trim(), code);
+    const productId = String(raw?.productId || '').trim().slice(0, 80);
+    const price = priceFor(productId, code);
     items.push({
+      productId,
       code,
       name: String(raw?.name || '').trim().slice(0, 160),
       size: String(raw?.size || '').trim().slice(0, 40),
@@ -1957,6 +1960,32 @@ function validateOrderInput(incoming, items) {
   if (incoming.length > 250) return 'El pedido tiene demasiadas líneas.';
   if (!items.length) return 'No hay artículos válidos en el pedido.';
   return '';
+}
+
+/** Color del catálogo de un ítem del pedido, para cruzarlo con LupoHub igual que el stock. */
+function orderItemColors(item) {
+  let p = item.productId ? PRODUCT_BY_ID.get(item.productId) : null;
+  if (!p) {
+    const code = String(item.code || '').trim().toUpperCase();
+    p = PRODUCTS.find(x => String(x.code || '').trim().toUpperCase() === code) || null;
+  }
+  return p ? resolvedColors(p, { includeHidden: true }) : [];
+}
+
+/**
+ * Además de WhatsApp, el pedido se carga en LupoHub (en segundo plano, para no demorar el envío).
+ * El id del pedido en LupoHub es el token con forma de UUID, así un reintento no lo duplica.
+ */
+function pushOrderToLupohub(token, user, items, notes) {
+  const externalId = token.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  sendOrderToLupohub({ externalId, user, items, notes, colorsFor: orderItemColors })
+    .then(result => {
+      if (result?.skipped) return;
+      const extra = result.unmatched ? ` (${result.unmatched} línea(s) sin variante en LupoHub)` : '';
+      console.log(`Pedido ${token.slice(0, 6)} cargado en LupoHub: ${result.id}${extra}`);
+      if (result.warnings.length) console.warn('LupoHub:', result.warnings.join(' | '));
+    })
+    .catch(err => console.error(`No se pudo cargar el pedido ${token.slice(0, 6)} en LupoHub:`, err.message));
 }
 
 app.post('/api/orders', requireAuth, async (req, res) => {
@@ -1997,6 +2026,7 @@ app.post('/api/orders', requireAuth, async (req, res) => {
     ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
     : '';
   await track(req, req.user, 'pedido', { lines: items.length, units: qtyTotal, total: subtotal || null });
+  pushOrderToLupohub(token, req.user, items, notes);
   res.json({
     token,
     excelUrl,
