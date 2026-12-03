@@ -1839,6 +1839,16 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
     if (email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return res.status(400).json({ error: 'Email inválido' });
     db.settings.solicitudEmail = email;
   }
+  if (req.body?.apiKey !== undefined) {
+    if (String(process.env.CATALOG_API_KEY || '').trim()) {
+      return res.status(400).json({ error: 'La clave de la API viene de la variable CATALOG_API_KEY: cambiala ahí.' });
+    }
+    const apiKey = String(req.body.apiKey || '').trim();
+    if (!/^[A-Za-z0-9._~-]{16,128}$/.test(apiKey)) {
+      return res.status(400).json({ error: 'La clave de la API tiene que tener al menos 16 caracteres (letras, números, punto, guion o guion bajo).' });
+    }
+    db.settings.catalogApiKey = apiKey;
+  }
   for (const key of ['botListAmba', 'botListInterior']) {
     if (req.body?.[key] === undefined) continue;
     const id = String(req.body[key] || '');
@@ -1846,7 +1856,7 @@ app.patch('/api/admin/settings', requireAdmin, async (req, res) => {
     db.settings[key] = id;
   }
   await saveDb(db, { kv: ['settings'] });
-  res.json({ whatsappNumber: db.settings.whatsappNumber, solicitudEmail: db.settings.solicitudEmail || '', botListAmba: botListFor('amba')?.id || '', botListInterior: botListFor('interior')?.id || '' });
+  res.json({ whatsappNumber: db.settings.whatsappNumber, apiKey: db.settings.catalogApiKey || '', solicitudEmail: db.settings.solicitudEmail || '', botListAmba: botListFor('amba')?.id || '', botListInterior: botListFor('interior')?.id || '' });
 });
 
 app.get('/api/admin/labels', requireAdmin, (req, res) => {
