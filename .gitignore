@@ -8,3 +8,4 @@ tmp_pdf_text/
 
 __pycache__/
 activity.json
+favorites.json

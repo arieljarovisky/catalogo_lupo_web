@@ -2377,3 +2377,49 @@ button, input, select, textarea { font-family: var(--font); }
 }
 .toolbar .label-check input[type="checkbox"] { min-width: 0; padding: 0; }
 .toolbar .label-check { white-space: nowrap; }
+
+/* Favoritos */
+.fav-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 3;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .92);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+  transition: transform .15s ease, color .15s ease;
+}
+.fav-btn:hover { transform: scale(1.08); }
+.fav-btn svg, .fav-toggle svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.fav-btn.on, .fav-toggle.on { color: #e0245e; }
+.fav-btn.on svg, .fav-toggle.on svg, .fav-link.active svg { fill: currentColor; }
+.fav-link.active { color: #e0245e; }
+.fav-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.fav-toggle[hidden] { display: none; }
+.fav-toggle:hover { border-color: var(--ink); }
+.fav-toggle.on { border-color: currentColor; }
+.list .fav-btn { width: 30px; height: 30px; right: 6px; bottom: 6px; }
+.list .fav-btn svg { width: 16px; height: 16px; }
