@@ -31,6 +31,7 @@ const { buildCatalogPdf, PRODUCTS_PER_PAGE, FIRST_PRODUCT_PAGE } = require('./li
 const { translateProduct, translateColorName } = require('./lib/traducciones');
 const seo = require('./lib/seo');
 const activity = require('./lib/activity');
+const favorites = require('./lib/favorites');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -51,6 +52,10 @@ const PORT = Number(process.env.PORT) || 3000;
 activity.configure({
   getPool: USE_PG ? getPgPool : null,
   filePath: IS_VERCEL ? path.join('/tmp', 'activity.json') : path.join(ROOT, 'activity.json')
+});
+favorites.configure({
+  getPool: USE_PG ? getPgPool : null,
+  filePath: IS_VERCEL ? path.join('/tmp', 'favorites.json') : path.join(ROOT, 'favorites.json')
 });
 /** Registra actividad solo de clientes (lo que hace el admin no se guarda). */
 function track(req, user, type, detail = {}) {
@@ -3121,6 +3126,37 @@ app.post('/api/admin/lists/import', requireAdmin, async (req, res) => {
   }
 });
 
+// Favoritos del usuario logueado (el corazón en las tarjetas y en la ficha).
+app.get('/api/favorites', requireAuth, async (req, res, next) => {
+  try {
+    res.json({ ids: await favorites.list(req.user.id), max: favorites.MAX_PER_USER });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Agrega uno o varios (al loguearse, el navegador sube los que el visitante había marcado).
+app.post('/api/favorites', requireAuth, async (req, res, next) => {
+  try {
+    const raw = req.body?.ids ?? req.body?.productId;
+    const ids = favorites.cleanIds(raw).filter(id => PRODUCT_BY_ID.has(id));
+    if (!ids.length) return res.status(400).json({ error: 'Producto no encontrado' });
+    await favorites.add(req.user.id, ids);
+    res.json({ ids: await favorites.list(req.user.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/favorites/:productId', requireAuth, async (req, res, next) => {
+  try {
+    await favorites.remove(req.user.id, req.params.productId);
+    res.json({ ids: await favorites.list(req.user.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Eventos que manda el navegador del cliente (visitas, productos vistos, carrito…).
 app.post('/api/activity', async (req, res) => {
   const user = getSessionUser(req);
@@ -3262,6 +3298,7 @@ app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
   if (USE_PG) await deletePgUser(user.id);
   db.users.splice(index, 1);
   if (!USE_PG) await saveDb(db);
+  await favorites.removeUser(user.id);
   res.json({ ok: true });
 });
 

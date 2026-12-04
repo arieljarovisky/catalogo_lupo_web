@@ -1,11 +1,12 @@
 const { escapeHtml, translateText, normalizeText, formatArs, formatFob, api, logout, catalogLabel, setCustomLabels, getCustomLabels, badgeInfo, badgeLabel, badgeStyle, isPromoLabel, sizesFrom, stockQty } = window.LupoCommon;
 
-const state = { search: '', codes: '', catalog: '', category: '', size: '', color: '', badge: '', view: 'grid', promos: false, sort: '' };
+const state = { search: '', codes: '', catalog: '', category: '', size: '', color: '', badge: '', view: 'grid', promos: false, favs: false, sort: '' };
 const $ = id => document.getElementById(id);
 const SURTIDO_SIZE = 'Surtido';
 const SURTIDO_COLOR = 'SURTIDO';
 const SURTIDO_COLOR_NAME = 'Colores surtido';
 const PROMOS_NAV = '__promos__';
+const FAVS_NAV = '__favoritos__';
 const LINGERIE_CATALOGS = new Set(['Lencería 2026', 'Lupo Lingerie PV 2026']);
 const TEXT_SCALES = ['md', 'lg', 'xl'];
 const brasilMode = (() => {
@@ -89,8 +90,118 @@ const trackSearchSoon = (() => {
     }, 1500);
   };
 })();
+// Favoritos: con usuario se guardan en la cuenta (/api/favorites); sin usuario, en este navegador
+// hasta que ingrese (ahí se suben a su cuenta). En /brasil no hay favoritos.
+const HEART_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 7 4.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>';
+const favorites = (() => {
+  const LOCAL_KEY = 'lupo-favs-v1-anon';
+  let ids = new Set();
+  let version = 0;
+  const enabled = () => !brasilMode;
+  function readLocal() {
+    try {
+      const list = JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  function writeLocal() {
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify([...ids])); } catch {}
+  }
+  function set(list) {
+    ids = new Set((list || []).filter(id => productIndex.has(id)));
+    version++;
+  }
+  async function load() {
+    if (!enabled()) return;
+    if (!currentUser) {
+      set(readLocal());
+      return;
+    }
+    try {
+      // Lo que marcó antes de ingresar se pasa a su cuenta.
+      const pending = readLocal().filter(id => productIndex.has(id));
+      const data = pending.length
+        ? await api('/api/favorites', { method: 'POST', body: { ids: pending } })
+        : await api('/api/favorites');
+      if (pending.length) try { localStorage.removeItem(LOCAL_KEY); } catch {}
+      set(data?.ids || []);
+    } catch (err) {
+      console.warn('No se pudieron cargar los favoritos:', err.message);
+    }
+  }
+  async function toggle(id) {
+    if (!enabled() || !productIndex.has(id)) return;
+    const adding = !ids.has(id);
+    if (adding) ids.add(id); else ids.delete(id);
+    version++;
+    syncFavoritesUi();
+    if (adding) {
+      const p = products.find(x => x.id === id);
+      activityLog.track('favorito', { productId: id, code: p?.code, name: p ? productDisplayName(p) : '' });
+    }
+    if (!currentUser) {
+      writeLocal();
+      return;
+    }
+    try {
+      const data = adding
+        ? await api('/api/favorites', { method: 'POST', body: { productId: id } })
+        : await api(`/api/favorites/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (Array.isArray(data?.ids)) set(data.ids);
+    } catch (err) {
+      if (adding) ids.delete(id); else ids.add(id);
+      version++;
+      showCartMsg(err.message || 'No se pudo guardar el favorito.', false);
+    }
+    syncFavoritesUi();
+  }
+  return {
+    enabled,
+    load,
+    toggle,
+    has: id => ids.has(id),
+    get size() { return ids.size; },
+    get version() { return version; }
+  };
+})();
+function favButtonHtml(p) {
+  if (!favorites.enabled()) return '';
+  const on = favorites.has(p.id);
+  return `<button type="button" class="fav-btn ${on ? 'on' : ''}" data-fav="${escapeHtml(p.id)}" aria-pressed="${on}" aria-label="${on ? 'Quitar de favoritos' : 'Guardar en favoritos'}" title="${on ? 'Quitar de favoritos' : 'Guardar en favoritos'}">${HEART_ICON}</button>`;
+}
+function syncFavoritesUi({ rerender = true } = {}) {
+  const n = favorites.size;
+  if ($('favCount')) {
+    $('favCount').textContent = String(n);
+    $('favCount').hidden = !n;
+  }
+  const navFav = document.querySelector(`#mainNav [data-catalog="${FAVS_NAV}"]`);
+  if (navFav) navFav.textContent = n ? `Favoritos (${n})` : 'Favoritos';
+  document.querySelectorAll('[data-fav]').forEach(btn => {
+    const on = favorites.has(btn.dataset.fav);
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', on ? 'Quitar de favoritos' : 'Guardar en favoritos');
+    btn.title = on ? 'Quitar de favoritos' : 'Guardar en favoritos';
+    const text = btn.querySelector('.fav-text');
+    if (text) text.textContent = on ? 'En favoritos' : 'Guardar en favoritos';
+  });
+  // En la vista de favoritos, sacar uno lo saca de la lista.
+  if (rerender && state.favs) render();
+}
+function onFavClick(e) {
+  const btn = e.target.closest('[data-fav]');
+  if (!btn) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  favorites.toggle(btn.dataset.fav);
+  return true;
+}
 function trackCatalogChoice() {
-  if (state.promos) activityLog.track('catalogo', { catalog: 'Promociones' });
+  if (state.favs) activityLog.track('catalogo', { catalog: 'Favoritos' });
+  else if (state.promos) activityLog.track('catalogo', { catalog: 'Promociones' });
   else if (state.catalog) activityLog.track('catalogo', { catalog: catalogLabel(state.catalog) });
 }
 
@@ -373,7 +484,7 @@ function invalidateFilterCache() {
   filteredCacheKey = null;
 }
 function filterStateKey() {
-  return [state.search, state.codes, state.catalog, state.category, state.size, state.color, state.badge, state.promos ? '1' : '0', state.sort].join('\0');
+  return [state.search, state.codes, state.catalog, state.category, state.size, state.color, state.badge, state.promos ? '1' : '0', state.favs ? `f${favorites.version}` : '0', state.sort].join('\0');
 }
 function applyProductUpdate(updated) {
   if (!updated?.id) return;
@@ -445,7 +556,12 @@ async function restoreModalPhoto() {
   showCartMsg('Se restauró la foto original.');
 }
 function selectCatalog(catalogName) {
-  if (catalogName === PROMOS_NAV) {
+  state.favs = catalogName === FAVS_NAV;
+  if (catalogName === FAVS_NAV) {
+    state.promos = false;
+    $('catalogFilter').value = '';
+    setActiveCatalog(FAVS_NAV);
+  } else if (catalogName === PROMOS_NAV) {
     state.promos = true;
     $('catalogFilter').value = '';
     setActiveCatalog(PROMOS_NAV);
@@ -462,7 +578,14 @@ function selectCatalog(catalogName) {
 const CATALOG_PARAM_ALIASES = { deportivo: ['deportivo', 'sport', 'deporte'], boxers: ['boxers', 'boxer', 'slips'] };
 function applyCatalogParam(catalogs) {
   if (brasilMode) return;
-  const raw = new URLSearchParams(location.search).get('catalogo');
+  const params = new URLSearchParams(location.search);
+  if (params.has('favoritos') && favorites.enabled()) {
+    state.favs = true;
+    state.promos = false;
+    setActiveCatalog(FAVS_NAV);
+    return;
+  }
+  const raw = params.get('catalogo');
   if (!raw) return;
   const term = normalizeText(raw);
   const terms = CATALOG_PARAM_ALIASES[term] || [term];
@@ -481,9 +604,12 @@ function inCustomCatalog(p, name) {
 function setActiveCatalog(catalogName) {
   document.querySelectorAll('#mainNav [data-catalog]').forEach(btn => {
     const key = btn.dataset.catalog || '';
-    const active = state.promos ? key === PROMOS_NAV : key === (catalogName || '') && key !== PROMOS_NAV;
+    const active = state.favs ? key === FAVS_NAV
+      : state.promos ? key === PROMOS_NAV
+        : key === (catalogName || '') && key !== PROMOS_NAV && key !== FAVS_NAV;
     btn.classList.toggle('active', active);
   });
+  $('favBtn')?.classList.toggle('active', state.favs);
 }
 function buildCatalogNav(catalogs) {
   const nav = $('mainNav');
@@ -497,6 +623,7 @@ function buildCatalogNav(catalogs) {
   });
   nav.innerHTML = `<button type="button" data-catalog="" class="active">Todos</button>` +
     `<button type="button" data-catalog="${PROMOS_NAV}">Promociones</button>` +
+    (favorites.enabled() ? `<button type="button" data-catalog="${FAVS_NAV}">Favoritos</button>` : '') +
     [...sorted, ...custom].map(c => `<button type="button" data-catalog="${escapeHtml(c.catalog)}">${escapeHtml(catalogLabel(c.catalog))}</button>`).join('');
   nav.querySelectorAll('[data-catalog]').forEach(btn => {
     btn.addEventListener('click', () => selectCatalog(btn.dataset.catalog || ''));
@@ -840,6 +967,7 @@ async function init() {
     : await api('/api/catalog');
   products = catalog.products || [];
   indexProducts();
+  await favorites.load();
   syncSortOptions();
   setCustomLabels(catalog.labels || []);
   cart = loadCart();
@@ -852,6 +980,13 @@ async function init() {
   for (const c of catalog.catalogs || []) if (c.custom && c.pdf) customCatalogPdfs.set(c.catalog, c.pdf);
   buildCatalogNav(catalog.catalogs || []);
   fillBadgeFilter();
+  if ($('favBtn')) {
+    $('favBtn').hidden = !favorites.enabled();
+    $('favBtn').addEventListener('click', () => selectCatalog(state.favs ? '' : FAVS_NAV));
+  }
+  $('modalFavBtn')?.addEventListener('click', onFavClick);
+  if ($('modalFavBtn')) $('modalFavBtn').hidden = !favorites.enabled();
+  syncFavoritesUi({ rerender: false });
 
   const customNames = (catalog.catalogs || []).filter(c => c.custom).map(c => c.catalog);
   opt($('catalogFilter'), [...unique(products.map(p => p.catalog).filter(c => !customNames.includes(c))).sort((a, b) => {
@@ -876,7 +1011,7 @@ async function init() {
   const applyFiltersSoon = debounce(applyFilters, 160);
   ['search', 'codes', 'catalogFilter', 'categoryFilter', 'sizeFilter', 'colorFilter', 'badgeFilter'].forEach(id => {
     $(id).addEventListener('input', () => {
-      if (id === 'catalogFilter') state.promos = false;
+      if (id === 'catalogFilter') { state.promos = false; state.favs = false; }
       if (id === 'catalogFilter') {
         syncState();
         setActiveCatalog(state.catalog);
@@ -889,6 +1024,7 @@ async function init() {
     });
   });
   $('grid').addEventListener('click', e => {
+    if (onFavClick(e)) return;
     const btn = e.target.closest('[data-open]');
     if (!btn) return;
     // Los links a /producto/... se pueden abrir en otra pestaña (Ctrl/Cmd + clic).
@@ -1054,10 +1190,11 @@ function syncState() {
   state.size = $('sizeFilter').value;
   state.color = $('colorFilter').value;
   state.badge = $('badgeFilter') ? $('badgeFilter').value : '';
-  if (state.catalog) state.promos = false;
+  if (state.catalog) { state.promos = false; state.favs = false; }
 }
 function resetFilters() {
   state.promos = false;
+  state.favs = false;
   ['search', 'codes', 'catalogFilter', 'categoryFilter', 'sizeFilter', 'colorFilter', 'badgeFilter'].forEach(id => { if ($(id)) $(id).value = ''; });
   setActiveCatalog('');
   syncState();
@@ -1134,7 +1271,9 @@ function computeFiltered() {
       if (isCodeQuery(q) ? !codeHit : (!blob.includes(q) && !codeHit)) return false;
     }
     if (wantedCodes.length && !wantedCodes.some(c => matchesProductCode(c, p.code))) return false;
-    if (state.promos) {
+    if (state.favs) {
+      if (!favorites.has(p.id)) return false;
+    } else if (state.promos) {
       if (!p.badge || !isPromoLabel(p.badge)) return false;
     } else if (state.catalog && p.catalog !== state.catalog && !inCustomCatalog(p, state.catalog)) return false;
     if (state.category && p.category !== state.category) return false;
@@ -1201,9 +1340,29 @@ function render() {
   const data = filtered();
   $('resultCount').textContent = data.length;
   $('empty').style.display = data.length ? 'none' : 'block';
+  syncEmptyMessage();
   const grid = $('grid');
   grid.innerHTML = data.slice(0, visibleCount).map(card).join('');
   syncSentinel(data.length);
+}
+const EMPTY_DEFAULT = { title: '', text: '' };
+function syncEmptyMessage() {
+  const title = $('empty')?.querySelector('h3');
+  const text = $('empty')?.querySelector('p');
+  if (!title || !text) return;
+  if (!EMPTY_DEFAULT.title) {
+    EMPTY_DEFAULT.title = title.textContent;
+    EMPTY_DEFAULT.text = text.textContent;
+  }
+  if (state.favs && !favorites.size) {
+    title.textContent = 'Todavía no guardaste favoritos.';
+    text.textContent = currentUser
+      ? 'Tocá el corazón de cualquier producto para guardarlo acá y encontrarlo rápido.'
+      : 'Tocá el corazón de cualquier producto para guardarlo acá. Ingresá con tu usuario para que queden en tu cuenta.';
+  } else {
+    title.textContent = EMPTY_DEFAULT.title;
+    text.textContent = EMPTY_DEFAULT.text;
+  }
 }
 function productStockMap(p) {
   // En /brasil el stock (de LupoHub) es solo informativo: se muestra pero no limita el pedido FOB.
@@ -1227,7 +1386,7 @@ function card(p) {
       ? `<div class="product-stock-pill">${totalStock} u. en stock</div>`
       : `<div class="product-stock-pill out">Sin stock</div>`;
   return `<article class="product">
-    <div class="thumb" data-open="${p.id}"><img loading="lazy" decoding="async" src="${productImage(p)}" alt="${escapeHtml(title)}"><span class="badge">${escapeHtml(p.code)}</span>${offerTagHtml(p)}</div>
+    <div class="thumb" data-open="${p.id}"><img loading="lazy" decoding="async" src="${productImage(p)}" alt="${escapeHtml(title)}"><span class="badge">${escapeHtml(p.code)}</span>${offerTagHtml(p)}${favButtonHtml(p)}</div>
     <div class="info">
       <h4>${escapeHtml(title)}</h4>
       ${cardVariantsHtml(p)}
@@ -1465,6 +1624,8 @@ function openModal(id) {
   }
   $('modalTitle').textContent = productDisplayName(p);
   $('modalCode').textContent = p.code;
+  if ($('modalFavBtn')) $('modalFavBtn').dataset.fav = p.id;
+  syncFavoritesUi({ rerender: false });
   $('modalPrice').innerHTML = priceHtml(p);
   $('modalPrice').classList.toggle('muted', !isPublicMode() && !hasCatalogPrice(p));
   $('modalPrice').classList.toggle('locked', isPublicMode());

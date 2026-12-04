@@ -602,6 +602,7 @@ const ACTIVITY_LABELS = {
   producto: ['👕', 'Vio'],
   carrito: ['➕', 'Agregó al pedido'],
   quitar: ['➖', 'Sacó del pedido'],
+  favorito: ['❤️', 'Guardó en favoritos'],
   pdf: ['📄', 'Descargó el PDF'],
   excel: ['📊', 'Descargó el Excel del pedido'],
   pedido: ['✅', 'Envió el pedido']
@@ -637,7 +638,7 @@ function activityDescription(e) {
   const [, label] = ACTIVITY_LABELS[e.type] || ['•', e.type];
   const meta = [];
   let what = '';
-  if (e.type === 'producto' || e.type === 'carrito' || e.type === 'quitar') {
+  if (e.type === 'producto' || e.type === 'carrito' || e.type === 'quitar' || e.type === 'favorito') {
     what = [d.code, d.name].filter(Boolean).join(' · ');
     if (d.size) meta.push(`talle ${d.size}`);
     if (d.color) meta.push(d.color);

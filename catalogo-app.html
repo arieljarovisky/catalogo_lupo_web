@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=40">
+  <link rel="stylesheet" href="/styles.css?v=41">
 </head>
 <body>
   <div class="topbar" aria-label="Información">
@@ -50,6 +50,11 @@
         <button id="logoutBtn" class="icon-link" type="button" data-auth-only>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>
           <span>Salir</span>
+        </button>
+        <button id="favBtn" class="icon-link fav-link" type="button" aria-label="Ver favoritos" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 7 4.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>
+          <span>Favoritos</span>
+          <span id="favCount" class="cart-count" hidden>0</span>
         </button>
         <button id="cartBtn" class="icon-link cart-btn" type="button" data-auth-only aria-label="Ver pedido">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
@@ -190,6 +195,10 @@
       <div class="modal-body">
         <div id="modalCode" class="modal-code"></div>
         <h3 id="modalTitle"></h3>
+        <button id="modalFavBtn" class="fav-toggle" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 7 4.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>
+          <span class="fav-text">Guardar en favoritos</span>
+        </button>
         <div id="modalPrice" class="modal-price"></div>
         <p id="modalDesc" class="desc" style="display:block;-webkit-line-clamp:unset"></p>
         <div id="modalAccess" class="access-box" hidden data-public-only>
@@ -275,6 +284,6 @@
   </div>
 
   <script src="/js/common.js?v=9"></script>
-  <script src="/app.js?v=44"></script>
+  <script src="/app.js?v=45"></script>
 </body>
 </html>
