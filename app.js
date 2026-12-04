@@ -91,13 +91,13 @@ const trackSearchSoon = (() => {
   };
 })();
 // Favoritos: con usuario se guardan en la cuenta (/api/favorites); sin usuario, en este navegador
-// hasta que ingrese (ahí se suben a su cuenta). En /brasil no hay favoritos.
+// hasta que ingrese (ahí se suben a su cuenta). En /brasil se usa la misma lista del usuario.
 const HEART_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 7 4.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z"/></svg>';
 const favorites = (() => {
   const LOCAL_KEY = 'lupo-favs-v1-anon';
   let ids = new Set();
   let version = 0;
-  const enabled = () => !brasilMode;
+  const enabled = () => true;
   function readLocal() {
     try {
       const list = JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]');
@@ -577,7 +577,6 @@ function selectCatalog(catalogName) {
 // Links de la landing: /catalogo?catalogo=lenceria abre el catálogo ya filtrado.
 const CATALOG_PARAM_ALIASES = { deportivo: ['deportivo', 'sport', 'deporte'], boxers: ['boxers', 'boxer', 'slips'] };
 function applyCatalogParam(catalogs) {
-  if (brasilMode) return;
   const params = new URLSearchParams(location.search);
   if (params.has('favoritos') && favorites.enabled()) {
     state.favs = true;
@@ -585,6 +584,7 @@ function applyCatalogParam(catalogs) {
     setActiveCatalog(FAVS_NAV);
     return;
   }
+  if (brasilMode) return;
   const raw = params.get('catalogo');
   if (!raw) return;
   const term = normalizeText(raw);
