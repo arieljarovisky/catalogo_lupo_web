@@ -802,11 +802,54 @@ function loadNotes() {
     return '';
   }
 }
+function saveCartLocal() {
+  try {
+    localStorage.setItem(cartStorageKey(), JSON.stringify(cart));
+    localStorage.setItem(notesStorageKey(), cartNotes);
+  } catch {}
+}
 function saveCart() {
-  localStorage.setItem(cartStorageKey(), JSON.stringify(cart));
-  localStorage.setItem(notesStorageKey(), cartNotes);
+  saveCartLocal();
+  cartSync?.changed();
   updateCartBadge();
   updateOrderDock();
+}
+// Pedido compartido: si el mismo usuario está en otra compu, los cambios llegan solos.
+let cartSync = null;
+let cartLiveTimer = null;
+function startCartSync() {
+  if (isPublicMode() || !window.LupoCartSync) return;
+  cartSync = window.LupoCartSync.create({
+    mode: brasilMode ? 'brasil' : 'mayorista',
+    getState: () => ({ items: cart, notes: cartNotes }),
+    onRemote: applyRemoteCart
+  });
+  cartSync.start();
+}
+function applyRemoteCart({ items, notes, updatedAt, initial }) {
+  cart = (items || []).filter(item => item && item.code && item.qty > 0);
+  cartNotes = String(notes || '').slice(0, 800);
+  saveCartLocal();
+  updateCartBadge();
+  updateOrderDock();
+  renderCart();
+  if (initial) return;
+  const live = $('cartLive');
+  if (live) {
+    const when = updatedAt ? new Date(updatedAt) : new Date();
+    const time = when.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    live.textContent = `Actualizado desde otra compu · ${time}`;
+    live.hidden = false;
+    live.classList.remove('flash-in');
+    void live.offsetWidth;
+    live.classList.add('flash-in');
+  }
+  const hint = $('dockHint');
+  if (hint) {
+    hint.textContent = 'Actualizado desde otra compu';
+    clearTimeout(cartLiveTimer);
+    cartLiveTimer = setTimeout(() => updateOrderDock(), 4000);
+  }
 }
 function cartTotalQty() {
   return cart.reduce((sum, item) => sum + Number(item.qty || 0), 0);
@@ -973,6 +1016,7 @@ async function init() {
   cart = loadCart();
   cartNotes = loadNotes();
   if ($('cartNotes')) $('cartNotes').value = cartNotes;
+  startCartSync();
   applyTextScale(localStorage.getItem(textScaleKey()) || 'md');
   updateCartBadge();
   updateOrderDock();

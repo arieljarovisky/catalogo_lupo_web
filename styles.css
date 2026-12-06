@@ -2423,3 +2423,60 @@ button, input, select, textarea { font-family: var(--font); }
 .fav-toggle.on { border-color: currentColor; }
 .list .fav-btn { width: 30px; height: 30px; right: 6px; bottom: 6px; }
 .list .fav-btn svg { width: 16px; height: 16px; }
+
+/* =====================================================================
+   Panel del pedido: botones en grilla para que no se corten en ventanas
+   angostas, y aviso cuando el pedido cambia desde otra compu.
+   ===================================================================== */
+.cart-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+}
+.cart-panel-head > div { flex: 1; min-width: 0; }
+.cart-panel-head #closeCart { flex: none; }
+.cart-panel-foot {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cart-panel-foot .btn {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  padding: 12px 8px;
+}
+.cart-panel-foot .btn-red { grid-column: 1 / -1; }
+.cart-panel-foot:has(#viewPedidoPageBtn:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cart-import, .cart-notes, .cart-totals { flex: none; }
+.cart-panel-head .cart-live {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1a7a3c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cart-live::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.cart-live[hidden] { display: none; }
+.cart-live.flash-in { animation: cart-live-in 1.2s ease; }
+@keyframes cart-live-in {
+  0% { background: rgba(26, 122, 60, .18); }
+  100% { background: transparent; }
+}
+@media (max-height: 640px) {
+  .cart-notes textarea { min-height: 56px; }
+}
