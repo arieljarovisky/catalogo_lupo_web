@@ -32,6 +32,7 @@ const { translateProduct, translateColorName } = require('./lib/traducciones');
 const seo = require('./lib/seo');
 const activity = require('./lib/activity');
 const favorites = require('./lib/favorites');
+const carts = require('./lib/carts');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -56,6 +57,10 @@ activity.configure({
 favorites.configure({
   getPool: USE_PG ? getPgPool : null,
   filePath: IS_VERCEL ? path.join('/tmp', 'favorites.json') : path.join(ROOT, 'favorites.json')
+});
+carts.configure({
+  getPool: USE_PG ? getPgPool : null,
+  filePath: IS_VERCEL ? path.join('/tmp', 'carts.json') : path.join(ROOT, 'carts.json')
 });
 /** Registra actividad solo de clientes (lo que hace el admin no se guarda). */
 function track(req, user, type, detail = {}) {
@@ -1187,6 +1192,46 @@ function buildOrderExcelRows({ clientName, username, items, notes, currency = 'A
 
 function buildOrderExcelXlsx(opts) {
   return buildXlsx(buildOrderExcelRows(opts));
+}
+
+/**
+ * Código de talle de Lupo Brasil (3 dígitos) que va adelante del color (4 dígitos) en "Talle/color".
+ * Ej.: talle P (130) + color 1110 = 1301110.
+ */
+const BRASIL_SIZE_CODES = { P: '130', M: '140', G: '150', GG: '160', XG: '180', XXG: '200', XXXG: '220' };
+
+function brasilTalleColor(item) {
+  const size = String(item.size || '').trim().toUpperCase().replace(/\s+/g, '');
+  const colorDigits = String(item.colorCode || '').replace(/\D/g, '');
+  const sizeCode = BRASIL_SIZE_CODES[size] || '';
+  if (sizeCode && colorDigits) return `${sizeCode}${colorDigits.padStart(4, '0')}`;
+  // Sin código conocido: dejamos el talle y el color a la vista para completarlo a mano.
+  return [size || '?', colorDigits || item.colorName || item.colorCode || '?'].join(' / ');
+}
+
+/**
+ * Excel del pedido Brasil con el formato que usa Lupo: ARTICULO | Talle/color | Qtd. Pedido,
+ * una fila vacía, las líneas ordenadas por artículo y talle/color, y la suma de cantidades al final.
+ */
+function buildBrasilOrderXlsx(items) {
+  const byKey = new Map();
+  for (const item of items) {
+    const article = String(item.code || '').trim();
+    const talleColor = brasilTalleColor(item);
+    const key = `${article}|${talleColor}`;
+    const line = byKey.get(key);
+    if (line) line.qty += Number(item.qty) || 0;
+    else byKey.set(key, { article, talleColor, qty: Number(item.qty) || 0 });
+  }
+  const lines = [...byKey.values()].sort((a, b) =>
+    a.article.localeCompare(b.article, 'es', { numeric: true })
+    || a.talleColor.localeCompare(b.talleColor, 'es', { numeric: true }));
+  const head = ['ARTICULO', 'Talle/color', 'Qtd. Pedido'].map(v => ({ v, s: 2 }));
+  const body = lines.map(l => [{ v: l.article, s: 1 }, { v: l.talleColor, s: 1 }, { v: l.qty, s: 3 }]);
+  const firstRow = 3;
+  const lastRow = firstRow + body.length - 1;
+  const total = body.length ? [null, null, { f: `SUM(C${firstRow}:C${lastRow})`, s: 3 }] : [];
+  return buildXlsx([head, [], ...body, total], { cols: [12, 11, 12], freezeRow: 1 });
 }
 
 function orderExcelPayload(filename, buffer) {
@@ -2383,19 +2428,11 @@ app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
 app.post('/api/admin/orders-brasil/export', requireAdmin, (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
-    const notes = String(req.body?.notes || '').trim().slice(0, 800);
     const items = parseBrasilOrderItems(incoming);
     const validationError = validateOrderInput(incoming, items);
     if (validationError) return res.status(400).json({ error: validationError });
     const filename = `pedido-brasil-${new Date().toISOString().slice(0, 10)}.xlsx`;
-    const xlsx = buildOrderExcelXlsx({
-      clientName: req.user.name || req.user.username,
-      username: req.user.username,
-      items,
-      notes,
-      currency: 'USD'
-    });
-    res.json(orderExcelPayload(filename, xlsx));
+    res.json(orderExcelPayload(filename, buildBrasilOrderXlsx(items)));
   } catch (err) {
     console.error('POST /api/admin/orders-brasil/export', err);
     res.status(500).json({ error: err.message || 'No se pudo exportar el pedido.' });
@@ -3157,6 +3194,52 @@ app.delete('/api/favorites/:productId', requireAuth, async (req, res, next) => {
   }
 });
 
+// Pedido en armado guardado en el servidor: el mismo usuario en otra compu ve los cambios en vivo.
+function cartModeFor(req, res) {
+  const mode = carts.cleanMode(req.query.mode || req.body?.mode);
+  if (!mode) {
+    res.status(400).json({ error: 'Modo de pedido no válido' });
+    return '';
+  }
+  if (mode === 'brasil' && req.user.role !== 'admin') {
+    res.status(403).json({ error: 'No autorizado' });
+    return '';
+  }
+  return mode;
+}
+
+app.get('/api/cart', requireAuth, async (req, res, next) => {
+  try {
+    const mode = cartModeFor(req, res);
+    if (!mode) return;
+    res.set('Cache-Control', 'no-store');
+    const since = Number(req.query.since);
+    if (Number.isFinite(since) && since > 0) {
+      const version = await carts.getVersion(req.user.id, mode);
+      if (version === since) return res.json({ unchanged: true, version });
+    }
+    res.json(await carts.get(req.user.id, mode));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/cart', requireAuth, async (req, res, next) => {
+  try {
+    const mode = cartModeFor(req, res);
+    if (!mode) return;
+    const result = await carts.save(req.user.id, mode, {
+      items: req.body?.items,
+      notes: req.body?.notes,
+      clientId: req.body?.clientId
+    });
+    res.json(result);
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    next(err);
+  }
+});
+
 // Eventos que manda el navegador del cliente (visitas, productos vistos, carrito…).
 app.post('/api/activity', async (req, res) => {
   const user = getSessionUser(req);
@@ -3299,6 +3382,7 @@ app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
   db.users.splice(index, 1);
   if (!USE_PG) await saveDb(db);
   await favorites.removeUser(user.id);
+  await carts.removeUser(user.id);
   res.json({ ok: true });
 });
 

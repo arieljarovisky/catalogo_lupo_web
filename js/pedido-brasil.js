@@ -42,9 +42,28 @@
       return '';
     }
   }
+  function saveCartLocal() {
+    try {
+      localStorage.setItem(cartStorageKey(), JSON.stringify(cart));
+      localStorage.setItem(notesStorageKey(), cartNotes);
+    } catch {}
+  }
   function saveCart() {
-    localStorage.setItem(cartStorageKey(), JSON.stringify(cart));
-    localStorage.setItem(notesStorageKey(), cartNotes);
+    saveCartLocal();
+    cartSync?.changed();
+  }
+  // Pedido compartido: si el mismo usuario está en otra compu, los cambios llegan solos.
+  let cartSync = null;
+  function applyRemoteCart({ items, notes, updatedAt, initial }) {
+    cart = (items || []).filter(item => item && item.code && item.qty > 0);
+    cartNotes = String(notes || '').slice(0, 800);
+    enrichCartImages();
+    if ($('pedidoNotes').value !== cartNotes) $('pedidoNotes').value = cartNotes;
+    render();
+    if (initial) return;
+    const when = updatedAt ? new Date(updatedAt) : new Date();
+    const time = when.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    showFlash(`Pedido actualizado desde otra compu · ${time}`);
   }
   function cartTotalQty() {
     return cart.reduce((sum, item) => sum + Number(item.qty || 0), 0);
@@ -106,7 +125,7 @@
       if (!src) return { ...item, image: '' };
       return { ...item, image: src.replace(/\?v=\d+$/, '').replace(/^\//, '') };
     });
-    saveCart();
+    saveCartLocal();
   }
   function updateSummary() {
     const total = cartTotalQty();
@@ -231,6 +250,14 @@
     enrichCartImages();
     $('pedidoNotes').value = cartNotes;
     render();
+    if (window.LupoCartSync) {
+      cartSync = window.LupoCartSync.create({
+        mode: 'brasil',
+        getState: () => ({ items: cart, notes: cartNotes }),
+        onRemote: applyRemoteCart
+      });
+      cartSync.start();
+    }
 
     $('pedidoNotes').addEventListener('input', () => {
       cartNotes = $('pedidoNotes').value.slice(0, 800);
