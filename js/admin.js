@@ -303,11 +303,10 @@ function fillEditor(p) {
   if ($('editorStockField')) $('editorStockField').hidden = !sellable;
   if ($('editorShowStockWrap')) $('editorShowStockWrap').hidden = !sellable;
   if ($('editorShowStock')) $('editorShowStock').checked = p.showStock !== false;
-  if ($('addColorForm')) $('addColorForm').hidden = !sellable;
   renderEditorColors(p);
   renderEditorSizes(p);
   renderEditorStock(p);
-  loadBrasilColors(p, sellable);
+  loadBrasilColors(p, true);
 }
 
 const QUICK_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XXG', 'Único'];
@@ -391,6 +390,9 @@ async function loadBrasilColors(p, sellable) {
 function renderBrasilColors(groups) {
   const wrap = $('brasilColorsWrap');
   if (!groups.length) {
+    // En un artículo de Brasil sin el mismo modelo en otro catálogo no hay nada para ofrecer.
+    const current = products.find(x => x.id === editingId);
+    if (current && productOrigin(current) === 'brasil') { wrap.hidden = true; wrap.innerHTML = ''; return; }
     wrap.hidden = false;
     wrap.innerHTML = '<h4>Colores de Brasil</h4><p class="muted" style="margin:0;font-size:12px;">No encontré este artículo en los catálogos de Brasil.</p>';
     return;
@@ -1473,9 +1475,14 @@ async function init() {
     if (!editingId) return;
     const name = $('newColorName')?.value.trim() || '';
     if (!name) return showFlash('Ingresá el nombre del color.', true);
+    const code = $('newColorCode')?.value.trim() || '';
+    const hexInput = $('newColorHex');
+    const hex = hexInput && hexInput.value !== '#cccccc' ? hexInput.value : '';
     try {
-      const data = await api(`/api/admin/products/${editingId}/colors`, { method: 'POST', body: { name } });
+      const data = await api(`/api/admin/products/${editingId}/colors`, { method: 'POST', body: { name, code, hex } });
       $('newColorName').value = '';
+      if ($('newColorCode')) $('newColorCode').value = '';
+      if (hexInput) hexInput.value = '#cccccc';
       upsertProduct(data.product);
       renderProducts();
       showFlash('Color agregado.');
