@@ -3454,6 +3454,58 @@ app.put('/api/cart', requireAuth, async (req, res, next) => {
   }
 });
 
+// Pedidos guardados: se guarda el pedido actual con un nombre para retomarlo después.
+app.get('/api/cart/saved', requireAuth, async (req, res, next) => {
+  try {
+    const mode = cartModeFor(req, res);
+    if (!mode) return;
+    res.set('Cache-Control', 'no-store');
+    res.json({ saved: await carts.listSaved(req.user.id, mode) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/cart/saved', requireAuth, async (req, res, next) => {
+  try {
+    const mode = cartModeFor(req, res);
+    if (!mode) return;
+    const saved = await carts.addSaved(req.user.id, mode, {
+      name: req.body?.name,
+      items: req.body?.items,
+      notes: req.body?.notes
+    });
+    res.json({ saved });
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    next(err);
+  }
+});
+
+// Abre un pedido guardado: lo saca de la lista y lo devuelve para que pase a ser el pedido actual.
+app.post('/api/cart/saved/:id/open', requireAuth, async (req, res, next) => {
+  try {
+    const mode = cartModeFor(req, res);
+    if (!mode) return;
+    const order = await carts.takeSaved(req.user.id, mode, req.params.id);
+    if (!order) return res.status(404).json({ error: 'Ese pedido ya no está guardado.' });
+    res.json({ order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/cart/saved/:id', requireAuth, async (req, res, next) => {
+  try {
+    const mode = cartModeFor(req, res);
+    if (!mode) return;
+    await carts.takeSaved(req.user.id, mode, req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Eventos que manda el navegador del cliente (visitas, productos vistos, carrito…).
 app.post('/api/activity', async (req, res) => {
   const user = getSessionUser(req);
