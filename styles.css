@@ -2524,3 +2524,5 @@ button, input, select, textarea { font-family: var(--font); }
 .quick-sizes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .quick-sizes .btn { padding: 4px 10px; font-size: 12px; }
 #restoreSizesBtn { margin-top: 8px; }
+.add-color-form-full .add-color-code { flex: 0 0 120px; }
+.add-color-form-full input[type=color] { flex: 0 0 42px; width: 42px; height: 42px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }

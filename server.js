@@ -739,6 +739,7 @@ function sanitizeExtraColors(raw, product) {
     if (baseCodes.has(code) || seen.has(code) || code === '-' || code === 'SURTIDO') continue;
     seen.add(code);
     const entry = { code, name };
+    if (/^#[0-9a-f]{6}$/i.test(String(item?.hex || ''))) entry.hex = String(item.hex).toLowerCase();
     // Color sumado desde un artículo de Brasil: sus fotos se toman de ese color.
     const srcProduct = String(item?.source?.product || '');
     const srcColor = String(item?.source?.color || '');
@@ -816,7 +817,7 @@ function allResolvedColors(p) {
       code: c.code,
       name: translateColorName(c.name),
       sourceName: c.name,
-      hex: src?.color?.hex || COLOR_INFO.get(String(c.code))?.hex || '',
+      hex: src?.color?.hex || c.hex || COLOR_INFO.get(String(c.code))?.hex || '',
       image: custom || srcPhotos.image,
       images: custom ? [custom] : srcPhotos.images,
       originalImage: srcPhotos.image,
@@ -1342,7 +1343,9 @@ function brasilSizeCode(raw) {
 
 function brasilTalleColor(item) {
   const size = brasilSizeKey(item.size);
-  const colorDigits = String(item.colorCode || '').replace(/\D/g, '');
+  // Solo los códigos numéricos de Lupo (ej. 0110); un código armado con el nombre (ej. BORDO2) no sirve.
+  const rawColor = String(item.colorCode || '').trim();
+  const colorDigits = /^\d+$/.test(rawColor) ? rawColor : '';
   const sizeCode = BRASIL_SIZE_CODES[size] || '';
   if (sizeCode && colorDigits) return `${sizeCode}${colorDigits.padStart(4, '0')}`;
   // Sin código conocido: dejamos el talle y el color a la vista para completarlo a mano.
@@ -3092,9 +3095,6 @@ app.post('/api/admin/products/:id/colors', requireAdmin, async (req, res) => {
   try {
     const p = PRODUCT_BY_ID.get(req.params.id);
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
-    if (!isArgentinaProduct(p)) {
-      return res.status(400).json({ error: 'Solo podés agregar colores en productos de Argentina.' });
-    }
     if (req.body?.fromProduct) {
       return await addBrasilColor(p, req.body.fromProduct, req.body.fromColor, res);
     }
@@ -3104,8 +3104,16 @@ app.post('/api/admin/products/:id/colors', requireAdmin, async (req, res) => {
     const sameName = existing.some(c => foldColorName(c.name) === foldColorName(name));
     if (sameName) return res.status(400).json({ error: 'Ese color ya está en el producto.' });
     const taken = new Set(existing.map(c => String(c.code || '')));
-    const code = colorCodeFromName(name, taken);
-    const extraColors = sanitizeExtraColors([...(getMeta(p.id).extraColors || []), { code, name }], p);
+    // Código de Lupo (ej. 0110): es el que va en el Excel de pedido de Brasil. Si no se pone, se arma con el nombre.
+    const rawCode = String(req.body?.code || '').trim().toUpperCase();
+    if (rawCode && !/^[A-Z0-9_-]{1,16}$/.test(rawCode)) {
+      return res.status(400).json({ error: 'El código del color solo puede tener letras y números.' });
+    }
+    const wanted = /^\d{1,3}$/.test(rawCode) && !isLocalProduct(p) ? rawCode.padStart(4, '0') : rawCode;
+    if (wanted && taken.has(wanted)) return res.status(400).json({ error: `El código ${wanted} ya está en el producto.` });
+    const code = wanted || colorCodeFromName(name, taken);
+    const hex = /^#[0-9a-f]{6}$/i.test(String(req.body?.hex || '')) ? String(req.body.hex).toLowerCase() : '';
+    const extraColors = sanitizeExtraColors([...(getMeta(p.id).extraColors || []), { code, name, ...(hex ? { hex } : {}) }], p);
     setMeta(p.id, { extraColors });
     await saveDb(db, { meta: [p.id] });
     res.json({ product: productAdminView(p) });

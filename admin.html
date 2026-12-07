@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=42">
+  <link rel="stylesheet" href="/styles.css?v=43">
 </head>
 <body>
   <div class="topbar">
@@ -438,11 +438,13 @@
         <div class="field">
           <label>Colores</label>
           <div id="editorColorPhotos" class="editor-colors"></div>
-          <form id="addColorForm" class="add-color-form" hidden>
-            <input id="newColorName" maxlength="40" placeholder="Nombre del color, ej. Bordó">
+          <form id="addColorForm" class="add-color-form add-color-form-full">
+            <input id="newColorName" maxlength="40" placeholder="Nombre, ej. Bordó">
+            <input id="newColorCode" maxlength="16" placeholder="Código, ej. 0110" class="add-color-code">
+            <input id="newColorHex" type="color" value="#cccccc" title="Color de la muestra">
             <button class="btn btn-black" type="submit">Agregar color</button>
           </form>
-          <p class="muted" style="margin:6px 0 0;font-size:12px;">En Argentina podés sumar colores. Después cargá la foto y el stock de cada uno.</p>
+          <p class="muted" style="margin:6px 0 0;font-size:12px;">Podés sumar colores a cualquier artículo. En Brasil poné el código de Lupo (ej. 0110): es el que sale en el Excel del pedido. Después cargá la foto con “Foto”.</p>
           <div id="brasilColorsWrap" class="brasil-colors" hidden></div>
         </div>
         <div class="field">
@@ -564,6 +566,6 @@
   </div>
 
   <script src="/js/common.js?v=9"></script>
-  <script src="/js/admin.js?v=28"></script>
+  <script src="/js/admin.js?v=29"></script>
 </body>
 </html>
