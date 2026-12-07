@@ -1328,7 +1328,7 @@ const BRASIL_SIZE_CODES = {
   // Talle único: en el catálogo aparece como "U", "ÚNICO", "ÚNICO (38 a 42)" o "TU".
   U: '170', UNICO: '170', TU: '170', TALLEUNICO: '170',
   // Medias
-  '37A40': '140', '41A44': '150', '45A48': '160'
+  '34A39': '170', '37A40': '140', '41A44': '150', '45A48': '160'
 };
 
 function brasilSizeKey(raw) {
