@@ -708,7 +708,12 @@ function sanitizeExtraColors(raw, product) {
     if (!name || !/^[A-Za-z0-9_-]+$/.test(code)) continue;
     if (baseCodes.has(code) || seen.has(code) || code === '-' || code === 'SURTIDO') continue;
     seen.add(code);
-    out.push({ code, name });
+    const entry = { code, name };
+    // Color sumado desde un artículo de Brasil: sus fotos se toman de ese color.
+    const srcProduct = String(item?.source?.product || '');
+    const srcColor = String(item?.source?.color || '');
+    if (srcProduct && srcColor && PRODUCT_BY_ID.has(srcProduct)) entry.source = { product: srcProduct, color: srcColor };
+    out.push(entry);
   }
   return out.slice(0, 40);
 }
@@ -773,18 +778,103 @@ function allResolvedColors(p) {
       added: false
     };
   });
-  const extras = (Array.isArray(meta.extraColors) ? meta.extraColors : []).map(c => ({
-    code: c.code,
-    name: translateColorName(c.name),
-    sourceName: c.name,
-    hex: COLOR_INFO.get(String(c.code))?.hex || '',
-    image: overrides[c.code] || '',
-    images: overrides[c.code] ? [overrides[c.code]] : [],
-    originalImage: '',
-    hasCustomImage: Boolean(overrides[c.code]),
-    added: true
-  }));
+  const extras = (Array.isArray(meta.extraColors) ? meta.extraColors : []).map(c => {
+    const custom = overrides[c.code] || '';
+    const src = c.source ? brasilColorOf(c.source.product, c.source.color) : null;
+    const srcPhotos = src ? brasilColorPhotos(src.product, src.color) : { image: '', images: [] };
+    return {
+      code: c.code,
+      name: translateColorName(c.name),
+      sourceName: c.name,
+      hex: src?.color?.hex || COLOR_INFO.get(String(c.code))?.hex || '',
+      image: custom || srcPhotos.image,
+      images: custom ? [custom] : srcPhotos.images,
+      originalImage: srcPhotos.image,
+      hasCustomImage: Boolean(custom),
+      added: true,
+      fromBrasil: src ? { product: src.product.id, code: src.product.code, color: String(src.color.code) } : null
+    };
+  });
   return [...base, ...extras];
+}
+
+/** Partes del código de artículo sin ceros a la izquierda: "40351-01" y "40351-001" → ["40351", "1"]. */
+function articleParts(code) {
+  const [base, suffix = ''] = String(code || '').trim().split('-');
+  const norm = v => (/^\d+$/.test(v) ? String(Number(v)) : String(v || '').toUpperCase());
+  return [norm(base), norm(suffix)];
+}
+
+/**
+ * Artículos de los catálogos de Brasil que son el mismo modelo que `p` (mismo número de artículo).
+ * Primero los de la misma variante (40351-01 ↔ 40351-001), después el resto de la familia.
+ */
+function brasilFamilyOf(p) {
+  const [base, suffix] = articleParts(p.code);
+  if (!base) return [];
+  const list = PRODUCTS.filter(q => q.id !== p.id && !isLocalProduct(q) && articleParts(q.code)[0] === base);
+  const same = list.filter(q => articleParts(q.code)[1] === suffix);
+  const rest = list.filter(q => articleParts(q.code)[1] !== suffix);
+  return [...same, ...rest];
+}
+
+function brasilColorOf(productId, colorCode) {
+  const product = PRODUCT_BY_ID.get(String(productId || ''));
+  if (!product || isLocalProduct(product)) return null;
+  const color = (product.colors || []).find(c => String(c.code) === String(colorCode));
+  return color ? { product, color } : null;
+}
+
+/** Fotos de un color de Brasil (la cargada a mano en ese artículo, si hay; los recortes de la grilla del PDF no sirven). */
+function brasilColorPhotos(product, color) {
+  const custom = (getMeta(product.id).colorImages || {})[String(color.code)];
+  if (custom) return { image: custom, images: [custom] };
+  const own = String(color.image || '');
+  const usable = own && !/(^|\/)assets\/colors\/lupo-/.test(own) ? own : '';
+  const gallery = (Array.isArray(color.images) ? color.images : []).filter(Boolean);
+  const image = usable || gallery[0] || '';
+  return { image, images: image ? [image, ...gallery.filter(x => x !== image)] : [] };
+}
+
+/** Color del producto argentino que ya corresponde a un color de Brasil (6140 ↔ 614, o mismo nombre). */
+function matchingLocalColor(colors, brColor) {
+  const brCode = String(brColor.code || '');
+  const brName = foldColorName(translateColorName(brColor.name));
+  return colors.find(c => {
+    const code = String(c.code || '');
+    if (c.fromBrasil && c.fromBrasil.color === brCode) return true;
+    if (code === brCode) return true;
+    if (/^\d{3}$/.test(code) && /^\d{4}$/.test(brCode) && brCode.startsWith(code)) return true;
+    return brName && foldColorName(c.name) === brName;
+  }) || null;
+}
+
+function brasilColorOptions(p) {
+  const colors = resolvedColors(p, { includeHidden: true });
+  return brasilFamilyOf(p).map(q => ({
+    id: q.id,
+    code: q.code,
+    name: resolvedName(q),
+    catalog: q.catalog,
+    colors: (q.colors || []).map(c => {
+      const photos = brasilColorPhotos(q, c);
+      const match = matchingLocalColor(colors, c);
+      return {
+        code: String(c.code),
+        name: translateColorName(c.name),
+        hex: c.hex || '',
+        image: photos.image,
+        photoCount: photos.images.length,
+        localCode: match ? String(match.code) : '',
+        localName: match ? match.name : '',
+        localHasPhoto: Boolean(match && match.image && !/(^|\/)assets\/colors\/lupo-/.test(String(match.image))),
+        linked: Boolean(match && (
+          (match.fromBrasil && match.fromBrasil.product === q.id && match.fromBrasil.color === String(c.code)) ||
+          (match.hasCustomImage && photos.image && match.image === photos.image)
+        ))
+      };
+    })
+  })).filter(q => q.colors.length);
 }
 
 function findProductColor(p, code) {
@@ -2888,12 +2978,67 @@ app.delete('/api/admin/products/:id/image', requireAdmin, async (req, res) => {
   }
 });
 
+app.get('/api/admin/products/:id/brasil-colors', requireAdmin, (req, res) => {
+  const p = PRODUCT_BY_ID.get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
+  res.json({ products: brasilColorOptions(p) });
+});
+
+/**
+ * Sumar a un producto de Argentina un color del mismo artículo de Brasil, con sus fotos.
+ * Si el producto ya tiene ese color (ej. 614 Nude ↔ 6140), solo se le pone la foto de Brasil.
+ */
+async function addBrasilColor(p, fromProduct, fromColor, res) {
+  const family = new Set(brasilFamilyOf(p).map(q => q.id));
+  const src = family.has(String(fromProduct || '')) ? brasilColorOf(fromProduct, fromColor) : null;
+  if (!src) return res.status(400).json({ error: 'Ese color no es de un artículo de Brasil de este modelo.' });
+  const photos = brasilColorPhotos(src.product, src.color);
+  const existing = resolvedColors(p, { includeHidden: true });
+  const match = matchingLocalColor(existing, src.color);
+  let message;
+  if (match) {
+    if (match.added && !match.fromBrasil) {
+      // Color agregado a mano: pasa a tomar las fotos de Brasil.
+      const extras = (getMeta(p.id).extraColors || []).map(c => String(c.code) === String(match.code)
+        ? { ...c, source: { product: src.product.id, color: String(src.color.code) } }
+        : c);
+      await deleteUpload((getMeta(p.id).colorImages || {})[match.code]);
+      setColorImage(p.id, match.code, '');
+      setMeta(p.id, { extraColors: extras });
+    } else if (!match.fromBrasil) {
+      if (!photos.image) return res.status(400).json({ error: 'Ese color de Brasil no tiene foto.' });
+      await deleteUpload((getMeta(p.id).colorImages || {})[match.code]);
+      setColorImage(p.id, match.code, photos.image);
+    }
+    const hidden = (getMeta(p.id).hiddenColors || []).filter(c => String(c) !== String(match.code));
+    setMeta(p.id, { hiddenColors: hidden });
+    message = `El color ${match.name} ahora usa la foto de Brasil.`;
+  } else {
+    const taken = new Set(existing.map(c => String(c.code || '')));
+    const brCode = String(src.color.code);
+    const code = taken.has(brCode) ? colorCodeFromName(src.color.name, taken) : brCode;
+    const extraColors = sanitizeExtraColors([
+      ...(getMeta(p.id).extraColors || []),
+      { code, name: src.color.name, source: { product: src.product.id, color: brCode } }
+    ], p);
+    setMeta(p.id, { extraColors });
+    message = photos.images.length
+      ? `Color ${translateColorName(src.color.name)} agregado con ${photos.images.length === 1 ? 'su foto' : 'sus fotos'} de Brasil.`
+      : `Color ${translateColorName(src.color.name)} agregado. Brasil no tiene foto de ese color: podés subirla con “Foto”.`;
+  }
+  await saveDb(db, { meta: [p.id] });
+  return res.json({ product: productAdminView(p), message });
+}
+
 app.post('/api/admin/products/:id/colors', requireAdmin, async (req, res) => {
   try {
     const p = PRODUCT_BY_ID.get(req.params.id);
     if (!p) return res.status(404).json({ error: 'Producto no encontrado' });
     if (!isArgentinaProduct(p)) {
       return res.status(400).json({ error: 'Solo podés agregar colores en productos de Argentina.' });
+    }
+    if (req.body?.fromProduct) {
+      return await addBrasilColor(p, req.body.fromProduct, req.body.fromColor, res);
     }
     const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!name) return res.status(400).json({ error: 'Ingresá el nombre del color.' });
