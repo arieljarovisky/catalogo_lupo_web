@@ -982,7 +982,7 @@ async function init() {
     }
     document.title = 'Pedidos Brasil | Lupo';
     if ($('topbarMode')) $('topbarMode').textContent = 'Pedidos Brasil';
-    if ($('catalogBlurb')) $('catalogBlurb').textContent = 'Todos los productos del sistema. Precios en FOB USD para pedidos a Brasil.';
+    if ($('catalogBlurb')) $('catalogBlurb').textContent = 'Productos de los catálogos de Brasil. Precios en FOB USD para pedidos a Brasil.';
     if ($('userList')) $('userList').textContent = 'Pedido Brasil · FOB USD';
     if ($('mayoristaLink')) $('mayoristaLink').hidden = false;
     if ($('logoHome')) $('logoHome').href = '/brasil';

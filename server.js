@@ -2295,7 +2295,8 @@ app.get('/api/admin/lupohub-stock', requireAdmin, async (req, res) => {
 app.get('/api/admin/catalog-brasil', requireAdmin, async (req, res) => {
   // Stock de LupoHub (solo informativo en el pedido FOB). Sin LupoHub queda el stock cargado a mano.
   const lupohubIndex = await loadLupohubIndex();
-  const items = PRODUCTS.map(p => catalogProduct(p, null, {
+  // Solo los artículos de los catálogos de Brasil: los catálogos argentinos repiten los mismos códigos.
+  const items = PRODUCTS.filter(p => !isLocalProduct(p)).map(p => catalogProduct(p, null, {
     includeFob: true,
     stock: effectiveStock(p, lupohubIndex)
   }));
