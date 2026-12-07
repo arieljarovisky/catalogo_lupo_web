@@ -609,7 +609,7 @@ function stockKey(size, colorCode) {
 function parseStockMap(raw, product) {
   if (raw == null) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const sizes = new Set(sizesFromValue(product?.sizes));
+  const sizes = new Set(sizesFromValue(product ? resolvedSizes(product) : ''));
   const colors = product ? resolvedColors(product, { includeHidden: true }).map(c => String(c.code || '').trim()).filter(Boolean) : [];
   const colorSet = new Set(colors.length ? colors : ['-']);
   const cleaned = {};
@@ -680,6 +680,14 @@ function setMeta(id, patch) {
   } else {
     delete current.stock;
   }
+  // Talles cargados a mano: reemplazan a los del catálogo.
+  if (Array.isArray(current.sizes)) {
+    const cleanedSizes = parseSizesList(current.sizes);
+    if (cleanedSizes && cleanedSizes.length) current.sizes = cleanedSizes;
+    else delete current.sizes;
+  } else {
+    delete current.sizes;
+  }
   if (!Object.keys(current).length) delete db.productMeta[id];
   else db.productMeta[id] = current;
   return db.productMeta[id] || {};
@@ -687,6 +695,28 @@ function setMeta(id, patch) {
 
 function resolvedName(p) {
   return getMeta(p.id).name || p.name;
+}
+
+/** Talles del producto como texto ("P • M • G"): los cargados a mano en el admin o los del catálogo. */
+function resolvedSizes(p) {
+  const custom = getMeta(p.id).sizes;
+  return Array.isArray(custom) && custom.length ? custom.join(' • ') : (p.sizes || '');
+}
+
+/** Lista de talles cargada a mano: sin repetidos ni separadores. null si no es una lista. */
+function parseSizesList(raw) {
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    const size = String(item ?? '').replace(/[•·|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 30);
+    const key = size.toLowerCase();
+    if (!size || seen.has(key)) continue;
+    seen.add(key);
+    out.push(size);
+    if (out.length >= 30) break;
+  }
+  return out;
 }
 
 function parseName(raw) {
@@ -1069,7 +1099,11 @@ function productAdminView(p) {
     hasCustomImage: Boolean(meta.image),
     images: galleryWith(p.images, meta.image),
     colors: resolvedColors(p, { includeHidden: true }),
-    sizes: p.sizes || '',
+    sizes: resolvedSizes(p),
+    originalSizes: p.sizes || '',
+    hasCustomSizes: Array.isArray(meta.sizes) && meta.sizes.length > 0,
+    // Código de talle del Excel de Brasil para cada talle ('' = no lo conocemos).
+    sizeCodes: Object.fromEntries(sizesFromValue(resolvedSizes(p)).map(sz => [sz, brasilSizeCode(sz)])),
     stock: meta.stock && typeof meta.stock === 'object' ? meta.stock : {},
     showStock: meta.showStock !== false,
     badge: meta.badge || '',
@@ -1112,7 +1146,7 @@ function effectiveStock(p, lupohubIndex) {
   if (lupohubIndex) {
     const raw = lupohubStockMapFor(lupohubIndex, p.code, resolvedColors(p));
     if (raw) {
-      const sizes = sizesFromValue(p.sizes);
+      const sizes = sizesFromValue(resolvedSizes(p));
       const bySize = new Map(sizes.map(sz => [normSize(sz), sz]));
       const out = {};
       for (const [key, qty] of Object.entries(raw)) {
@@ -1146,7 +1180,7 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
     hasCustomImage: Boolean(meta.image),
     images: galleryWith(p.images, meta.image),
     colors: resolvedColors(p).map(({ code, name, hex, image, images, hasCustomImage }) => ({ code, name, hex, image, images, hasCustomImage })),
-    sizes: p.sizes || '',
+    sizes: resolvedSizes(p),
     // null = no se informa stock (sin sesión, cliente sin permiso o producto oculto).
     stock: !includeStock
       ? null
@@ -1294,11 +1328,20 @@ const BRASIL_SIZE_CODES = {
   U: '170', UNICO: '170', TU: '170', TALLEUNICO: '170'
 };
 
-function brasilTalleColor(item) {
-  const size = String(item.size || '')
+function brasilSizeKey(raw) {
+  return String(raw || '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\(.*\)/, '')
     .trim().toUpperCase().replace(/[\s.]+/g, '');
+}
+
+/** Código de talle de Brasil ('' si no lo conocemos). */
+function brasilSizeCode(raw) {
+  return BRASIL_SIZE_CODES[brasilSizeKey(raw)] || '';
+}
+
+function brasilTalleColor(item) {
+  const size = brasilSizeKey(item.size);
   const colorDigits = String(item.colorCode || '').replace(/\D/g, '');
   const sizeCode = BRASIL_SIZE_CODES[size] || '';
   if (sizeCode && colorDigits) return `${sizeCode}${colorDigits.padStart(4, '0')}`;
@@ -2369,7 +2412,7 @@ app.get('/api/admin/lupohub-stock', requireAdmin, async (req, res) => {
         return d && base && (d === base || d.startsWith(base) || base.startsWith(d) || d.includes(base));
       });
       row.catalogColors = resolvedColors(p).map(c => `${c.code}:${c.name}`);
-      row.catalogSizes = sizesFromValue(p.sizes);
+      row.catalogSizes = sizesFromValue(resolvedSizes(p));
       row.lupohub = [...new Set(near.map(it => `${it.sku}|${it.colorCode}:${it.colorName}|${it.size}`))].slice(0, 25);
     }
     unmatched.push(row);
@@ -2733,7 +2776,7 @@ async function sendCustomCatalogPdf(req, res, catalog, { showPrices = false, pri
     return {
       code: p.code,
       name: translate(resolvedName(p)),
-      sizes: sizesFromValue(p.sizes).filter(sz => sz !== 'Único'),
+      sizes: String(resolvedSizes(p)).trim() ? sizesFromValue(resolvedSizes(p)).filter(sz => sz !== 'Único') : [],
       colors: resolvedColors(p).map(c => ({
         name: translate(c.name),
         hex: c.hex || '',
@@ -2919,6 +2962,14 @@ app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'hiddenColors')) {
     if (!Array.isArray(req.body.hiddenColors)) return res.status(400).json({ error: 'Colores inválidos' });
     patch.hiddenColors = req.body.hiddenColors;
+  }
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, 'sizes')) {
+    // null o [] = volver a los talles del catálogo.
+    const sizes = req.body.sizes == null ? [] : parseSizesList(req.body.sizes);
+    if (sizes === null) return res.status(400).json({ error: 'Talles inválidos' });
+    patch.sizes = sizes;
+    // El stock se valida contra los talles nuevos.
+    setMeta(p.id, { sizes });
   }
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'stock')) {
     const stock = parseStockMap(req.body.stock, p);
