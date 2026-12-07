@@ -1326,7 +1326,9 @@ function buildOrderExcelXlsx(opts) {
 const BRASIL_SIZE_CODES = {
   P: '130', M: '140', G: '150', GG: '160', XG: '180', XXG: '200', XXXG: '220',
   // Talle único: en el catálogo aparece como "U", "ÚNICO", "ÚNICO (38 a 42)" o "TU".
-  U: '170', UNICO: '170', TU: '170', TALLEUNICO: '170'
+  U: '170', UNICO: '170', TU: '170', TALLEUNICO: '170',
+  // Medias
+  '37A40': '140', '41A44': '150', '45A48': '160'
 };
 
 function brasilSizeKey(raw) {
