@@ -1288,10 +1288,17 @@ function buildOrderExcelXlsx(opts) {
  * Código de talle de Lupo Brasil (3 dígitos) que va adelante del color (4 dígitos) en "Talle/color".
  * Ej.: talle P (130) + color 1110 = 1301110.
  */
-const BRASIL_SIZE_CODES = { P: '130', M: '140', G: '150', GG: '160', XG: '180', XXG: '200', XXXG: '220' };
+const BRASIL_SIZE_CODES = {
+  P: '130', M: '140', G: '150', GG: '160', XG: '180', XXG: '200', XXXG: '220',
+  // Talle único: en el catálogo aparece como "U", "ÚNICO", "ÚNICO (38 a 42)" o "TU".
+  U: '170', UNICO: '170', TU: '170', TALLEUNICO: '170'
+};
 
 function brasilTalleColor(item) {
-  const size = String(item.size || '').trim().toUpperCase().replace(/\s+/g, '');
+  const size = String(item.size || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(.*\)/, '')
+    .trim().toUpperCase().replace(/[\s.]+/g, '');
   const colorDigits = String(item.colorCode || '').replace(/\D/g, '');
   const sizeCode = BRASIL_SIZE_CODES[size] || '';
   if (sizeCode && colorDigits) return `${sizeCode}${colorDigits.padStart(4, '0')}`;
