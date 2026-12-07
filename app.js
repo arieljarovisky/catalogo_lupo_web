@@ -1143,6 +1143,14 @@ async function init() {
     if (e.target.matches('[data-close-cart]')) closeCart();
   });
   $('clearCartBtn').addEventListener('click', clearCart);
+  $('saveNewCartBtn')?.addEventListener('click', saveAndStartNew);
+  $('toggleSavedBtn')?.addEventListener('click', () => toggleSavedList());
+  $('savedList')?.addEventListener('click', e => {
+    const openBtn = e.target.closest('[data-open-saved]');
+    if (openBtn) return openSavedOrder(openBtn.dataset.openSaved);
+    const delBtn = e.target.closest('[data-delete-saved]');
+    if (delBtn) deleteSavedOrder(delBtn.dataset.deleteSaved);
+  });
   $('downloadExcelBtn')?.addEventListener('click', downloadOrderExcel);
   $('sendWhatsappBtn').addEventListener('click', sendOrderWhatsapp);
   $('cartNotes').addEventListener('input', () => {
@@ -1777,8 +1785,128 @@ function onAddToCart(e) {
   syncStockHint();
 }
 
+/* ---------- Pedidos guardados: guardar el actual y empezar otro sin perderlo ---------- */
+let savedOrders = [];
+let savedMsgTimer = null;
+function savedModeQuery() {
+  return `mode=${brasilMode ? 'brasil' : 'mayorista'}`;
+}
+function showSavedMsg(text, ok = true) {
+  const msg = $('savedMsg');
+  if (!msg) return;
+  msg.hidden = !text;
+  msg.textContent = text || '';
+  msg.classList.toggle('ok', ok);
+  msg.classList.toggle('err', !ok);
+  clearTimeout(savedMsgTimer);
+  if (text) savedMsgTimer = setTimeout(() => { msg.hidden = true; }, 4000);
+}
+function formatSavedDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+function defaultOrderName() {
+  return `Pedido ${new Date().toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
+}
+function renderSavedOrders() {
+  if ($('savedCount')) $('savedCount').textContent = String(savedOrders.length);
+  if ($('saveNewCartBtn')) $('saveNewCartBtn').disabled = !cart.length;
+  const list = $('savedList');
+  if (!list) return;
+  if (!savedOrders.length) {
+    list.innerHTML = '<li class="cart-saved-empty">No hay pedidos guardados.</li>';
+    return;
+  }
+  list.innerHTML = savedOrders.map(o => `<li class="cart-saved-item">
+      <div class="cart-saved-info">
+        <b>${escapeHtml(o.name || 'Pedido sin nombre')}</b>
+        <span>${o.lines} línea${o.lines === 1 ? '' : 's'} · ${o.units} unidad${o.units === 1 ? '' : 'es'} · ${escapeHtml(formatSavedDate(o.createdAt))}</span>
+      </div>
+      <button type="button" class="btn btn-black" data-open-saved="${escapeHtml(o.id)}">Abrir</button>
+      <button type="button" class="btn btn-ghost" data-delete-saved="${escapeHtml(o.id)}" aria-label="Borrar ${escapeHtml(o.name || 'pedido')}">Borrar</button>
+    </li>`).join('');
+}
+async function loadSavedOrders() {
+  if (isPublicMode()) return;
+  try {
+    const data = await api(`/api/cart/saved?${savedModeQuery()}`);
+    savedOrders = Array.isArray(data?.saved) ? data.saved : [];
+  } catch {
+    // Sin conexión: se deja la lista que había.
+  }
+  renderSavedOrders();
+}
+function toggleSavedList(force) {
+  const list = $('savedList');
+  if (!list) return;
+  const show = typeof force === 'boolean' ? force : list.hidden;
+  list.hidden = !show;
+  $('toggleSavedBtn')?.setAttribute('aria-expanded', String(show));
+  if (show) loadSavedOrders();
+}
+async function storeCurrentOrder(name) {
+  const data = await api(`/api/cart/saved?${savedModeQuery()}`, {
+    method: 'POST',
+    body: { name, items: cart, notes: cartNotes }
+  });
+  return data.saved;
+}
+async function saveAndStartNew() {
+  if (!cart.length) return;
+  const name = window.prompt('Nombre para guardar este pedido:', defaultOrderName());
+  if (name === null) return;
+  const btn = $('saveNewCartBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const saved = await storeCurrentOrder(name.trim() || defaultOrderName());
+    cart = [];
+    cartNotes = '';
+    saveCart();
+    renderCart();
+    await loadSavedOrders();
+    toggleSavedList(true);
+    showSavedMsg(`Guardado "${saved.name}". Ya podés armar un pedido nuevo.`);
+  } catch (err) {
+    showSavedMsg(err.message || 'No se pudo guardar el pedido.', false);
+  } finally {
+    renderSavedOrders();
+  }
+}
+async function openSavedOrder(id) {
+  try {
+    // Si hay un pedido armado, se guarda solo antes de abrir el otro, así no se pierde nada.
+    let autoSaved = null;
+    if (cart.length) autoSaved = await storeCurrentOrder(`${defaultOrderName()} (anterior)`);
+    const data = await api(`/api/cart/saved/${encodeURIComponent(id)}/open?${savedModeQuery()}`, { method: 'POST', body: {} });
+    const order = data.order || {};
+    cart = (order.items || []).filter(item => item && item.code && item.qty > 0);
+    cartNotes = String(order.notes || '').slice(0, 800);
+    saveCart();
+    renderCart();
+    await loadSavedOrders();
+    showSavedMsg(autoSaved
+      ? `Abriste "${order.name || 'el pedido'}". El que tenías quedó guardado como "${autoSaved.name}".`
+      : `Abriste "${order.name || 'el pedido'}".`);
+  } catch (err) {
+    showSavedMsg(err.message || 'No se pudo abrir el pedido.', false);
+    loadSavedOrders();
+  }
+}
+async function deleteSavedOrder(id) {
+  const order = savedOrders.find(o => o.id === id);
+  if (!confirm(`¿Borrar "${order?.name || 'este pedido'}"? No se puede deshacer.`)) return;
+  try {
+    await api(`/api/cart/saved/${encodeURIComponent(id)}?${savedModeQuery()}`, { method: 'DELETE' });
+  } catch (err) {
+    showSavedMsg(err.message || 'No se pudo borrar.', false);
+  }
+  loadSavedOrders();
+}
+
 function openCart() {
   renderCart();
+  loadSavedOrders();
   $('cartDrawer').classList.add('open');
   $('cartDrawer').setAttribute('aria-hidden', 'false');
 }
@@ -1795,6 +1923,7 @@ function renderCart() {
   const missing = minOrderMissing();
   renderCartTotals(money, missing);
   $('clearCartBtn').disabled = !cart.length;
+  if ($('saveNewCartBtn')) $('saveNewCartBtn').disabled = !cart.length;
   if ($('sendWhatsappBtn')) $('sendWhatsappBtn').disabled = !cart.length || missing > 0;
   if ($('downloadExcelBtn')) $('downloadExcelBtn').disabled = !cart.length;
   if ($('cartNotes') && $('cartNotes').value !== cartNotes) $('cartNotes').value = cartNotes;
