@@ -305,8 +305,71 @@ function fillEditor(p) {
   if ($('editorShowStock')) $('editorShowStock').checked = p.showStock !== false;
   if ($('addColorForm')) $('addColorForm').hidden = !sellable;
   renderEditorColors(p);
+  renderEditorSizes(p);
   renderEditorStock(p);
   loadBrasilColors(p, sellable);
+}
+
+const QUICK_SIZES = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XXG', 'Único'];
+
+function isSingleSize(size) {
+  return /^(u|unico|tu|talle unico)$/.test(normalizeText(String(size || '').replace(/\(.*\)/, '')).trim());
+}
+
+function editorSizesList(p) {
+  return sizesFrom(p?.sizes);
+}
+
+function renderEditorSizes(p) {
+  const wrap = $('editorSizes');
+  if (!wrap) return;
+  const sizes = editorSizesList(p);
+  const codes = p.sizeCodes || {};
+  const brasil = productOrigin(p) === 'brasil';
+  wrap.innerHTML = sizes.map(size => {
+    const code = codes[size] || '';
+    const title = brasil ? (code ? `Código ${code} en el Excel de Brasil` : 'Sin código para el Excel de Brasil: ahí sale el talle escrito, para completarlo a mano') : '';
+    return `<span class="size-chip${brasil && !code ? ' no-code' : ''}" title="${escapeHtml(title)}">
+      <b>${escapeHtml(size)}</b>${brasil ? `<small>${code ? escapeHtml(code) : 'sin código'}</small>` : ''}
+      ${sizes.length > 1 ? `<button type="button" data-remove-size="${escapeHtml(size)}" aria-label="Sacar talle ${escapeHtml(size)}">×</button>` : ''}
+    </span>`;
+  }).join('');
+  const have = new Set(sizes.map(s => normalizeText(s)));
+  if ($('quickSizes')) {
+    $('quickSizes').innerHTML = QUICK_SIZES.filter(s => !have.has(normalizeText(s)))
+      .map(s => `<button type="button" class="btn btn-ghost" data-add-size="${escapeHtml(s)}">+ ${escapeHtml(s)}</button>`).join('');
+  }
+  if ($('restoreSizesBtn')) $('restoreSizesBtn').hidden = !p.hasCustomSizes;
+  if ($('editorSizesHint')) {
+    const original = String(p.originalSizes || '').trim();
+    $('editorSizesHint').textContent = p.hasCustomSizes
+      ? `Talles cargados a mano. En el catálogo venía: ${original || 'Único'}.`
+      : 'Podés sumar o sacar talles a mano. Se guardan al toque.';
+  }
+}
+
+async function saveEditorSizes(sizes, message) {
+  if (!editingId) return;
+  try {
+    const data = await api(`/api/admin/products/${encodeURIComponent(editingId)}`, { method: 'PATCH', body: { sizes } });
+    upsertProduct(data.product);
+    renderProducts();
+    showFlash(message);
+  } catch (err) { showFlash(err.message, true); }
+}
+
+function addEditorSizes(raw) {
+  const p = products.find(x => x.id === editingId);
+  if (!p) return;
+  const added = String(raw || '').split(/[,;•·|]+/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!added.length) return showFlash('Ingresá el talle.', true);
+  let current = editorSizesList(p);
+  // Si figuraba como talle único y se cargan talles de verdad, el "Único" se reemplaza.
+  if (current.length === 1 && isSingleSize(current[0]) && !added.some(isSingleSize)) current = [];
+  const have = new Set(current.map(s => normalizeText(s)));
+  const fresh = added.filter(s => !have.has(normalizeText(s)));
+  if (!fresh.length) return showFlash('Ese talle ya está.', true);
+  saveEditorSizes([...current, ...fresh], fresh.length > 1 ? 'Talles agregados.' : 'Talle agregado.');
 }
 
 let brasilColorsReq = 0;
@@ -1418,6 +1481,25 @@ async function init() {
       showFlash('Color agregado.');
     } catch (err) { showFlash(err.message, true); }
   });
+  $('addSizeForm')?.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!editingId) return;
+    addEditorSizes($('newSizeName')?.value);
+    if ($('newSizeName')) $('newSizeName').value = '';
+  });
+  $('quickSizes')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-add-size]');
+    if (btn) addEditorSizes(btn.dataset.addSize);
+  });
+  $('editorSizes')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-remove-size]');
+    const p = products.find(x => x.id === editingId);
+    if (!btn || !p) return;
+    const sizes = editorSizesList(p).filter(s => s !== btn.dataset.removeSize);
+    if (!sizes.length) return;
+    saveEditorSizes(sizes, 'Talle quitado.');
+  });
+  $('restoreSizesBtn')?.addEventListener('click', () => saveEditorSizes(null, 'Volvieron los talles del catálogo.'));
   $('brasilColorsWrap')?.addEventListener('click', async e => {
     const btn = e.target.closest('[data-brasil-color]');
     if (!btn || !editingId || btn.disabled) return;

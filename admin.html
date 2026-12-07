@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=41">
+  <link rel="stylesheet" href="/styles.css?v=42">
 </head>
 <body>
   <div class="topbar">
@@ -445,6 +445,21 @@
           <p class="muted" style="margin:6px 0 0;font-size:12px;">En Argentina podés sumar colores. Después cargá la foto y el stock de cada uno.</p>
           <div id="brasilColorsWrap" class="brasil-colors" hidden></div>
         </div>
+        <div class="field">
+          <label>Talles</label>
+          <div id="editorSizes" class="editor-sizes"></div>
+          <form id="addSizeForm" class="add-color-form">
+            <input id="newSizeName" maxlength="30" placeholder="Talle, ej. GG" list="sizeSuggestions">
+            <datalist id="sizeSuggestions">
+              <option value="PP"><option value="P"><option value="M"><option value="G"><option value="GG">
+              <option value="XG"><option value="XXG"><option value="XXXG"><option value="Único">
+            </datalist>
+            <button class="btn btn-black" type="submit">Agregar talle</button>
+          </form>
+          <div id="quickSizes" class="quick-sizes"></div>
+          <p id="editorSizesHint" class="muted" style="margin:6px 0 0;font-size:12px;">Podés sumar o sacar talles a mano. Se guardan al toque.</p>
+          <button id="restoreSizesBtn" class="btn btn-ghost" type="button" hidden>Usar talles del catálogo</button>
+        </div>
         <div class="field" id="editorArgentinaField" hidden>
           <label for="editorArgentinaCatalog">Catálogo de Argentina</label>
           <select id="editorArgentinaCatalog"></select>
@@ -549,6 +564,6 @@
   </div>
 
   <script src="/js/common.js?v=9"></script>
-  <script src="/js/admin.js?v=27"></script>
+  <script src="/js/admin.js?v=28"></script>
 </body>
 </html>

@@ -2508,3 +2508,19 @@ button, input, select, textarea { font-family: var(--font); }
 @media (max-height: 640px) {
   .cart-notes textarea { min-height: 56px; }
 }
+
+/* Talles en el editor del admin */
+.editor-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.size-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 13px;
+}
+.size-chip small { font-size: 11px; color: var(--muted, #777); }
+.size-chip.no-code small { color: #b45309; }
+.size-chip button {
+  border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; color: #888;
+}
+.size-chip button:hover { color: #c00; }
+.quick-sizes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.quick-sizes .btn { padding: 4px 10px; font-size: 12px; }
+#restoreSizesBtn { margin-top: 8px; }
