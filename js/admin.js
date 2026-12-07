@@ -306,6 +306,55 @@ function fillEditor(p) {
   if ($('addColorForm')) $('addColorForm').hidden = !sellable;
   renderEditorColors(p);
   renderEditorStock(p);
+  loadBrasilColors(p, sellable);
+}
+
+let brasilColorsReq = 0;
+async function loadBrasilColors(p, sellable) {
+  const wrap = $('brasilColorsWrap');
+  if (!wrap) return;
+  const req = ++brasilColorsReq;
+  if (!sellable) { wrap.hidden = true; wrap.innerHTML = ''; return; }
+  try {
+    const data = await api(`/api/admin/products/${encodeURIComponent(p.id)}/brasil-colors`);
+    if (req !== brasilColorsReq || editingId !== p.id) return;
+    renderBrasilColors(data.products || []);
+  } catch (err) {
+    if (req !== brasilColorsReq) return;
+    wrap.hidden = true;
+  }
+}
+
+function renderBrasilColors(groups) {
+  const wrap = $('brasilColorsWrap');
+  if (!groups.length) {
+    wrap.hidden = false;
+    wrap.innerHTML = '<h4>Colores de Brasil</h4><p class="muted" style="margin:0;font-size:12px;">No encontré este artículo en los catálogos de Brasil.</p>';
+    return;
+  }
+  wrap.hidden = false;
+  wrap.innerHTML = `<h4>Colores de Brasil</h4>
+    <p class="muted" style="margin:0;font-size:12px;">Sumá un color del mismo artículo de Brasil y se muestra con su foto.</p>
+    ${groups.map(g => `<div class="brasil-colors-group">
+      <div class="brasil-colors-group-title">${escapeHtml(g.code)} · ${escapeHtml(g.catalog)}</div>
+      <div class="brasil-colors-grid">${g.colors.map(c => {
+        const hex = /^#[0-9a-f]{6}$/i.test(String(c.hex || '')) ? c.hex : '';
+        const thumb = c.image
+          ? `<img src="${escapeHtml(adminImage({ image: c.image }))}" alt="" loading="lazy">`
+          : hex ? `<span class="editor-color-swatch" style="background:${hex}"></span>` : '<span class="editor-color-empty">Sin foto</span>';
+        let action;
+        if (c.linked) action = '<span class="muted">✓ Ya está</span>';
+        else if (c.localCode && !c.image) action = `<span class="muted">Ya tenés ${escapeHtml(c.localName || c.localCode)}</span>`;
+        else if (c.localCode) action = `<span class="muted">Ya tenés ${escapeHtml(c.localName || c.localCode)}</span><button type="button" class="btn btn-ghost" data-brasil-color="${escapeHtml(c.code)}" data-brasil-product="${escapeHtml(g.id)}" title="Le pone esta foto a tu color ${escapeHtml(c.localName || c.localCode)}. Con “Original” volvés a la de antes.">${c.localHasPhoto ? 'Cambiar por esta foto' : 'Usar esta foto'}</button>`;
+        else action = `<button type="button" class="btn btn-black" data-brasil-color="${escapeHtml(c.code)}" data-brasil-product="${escapeHtml(g.id)}">Agregar</button>`;
+        return `<div class="brasil-color${c.linked ? ' is-linked' : ''}">
+          <div class="brasil-color-thumb">${thumb}</div>
+          <strong>${escapeHtml(c.name || c.code)}</strong>
+          <span class="muted">${escapeHtml(c.code)}${c.photoCount > 1 ? ` · ${c.photoCount} fotos` : ''}</span>
+          ${action}
+        </div>`;
+      }).join('')}</div>
+    </div>`).join('')}`;
 }
 
 function colorLabelAdmin(c) {
@@ -1368,6 +1417,23 @@ async function init() {
       renderProducts();
       showFlash('Color agregado.');
     } catch (err) { showFlash(err.message, true); }
+  });
+  $('brasilColorsWrap')?.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-brasil-color]');
+    if (!btn || !editingId || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const data = await api(`/api/admin/products/${editingId}/colors`, {
+        method: 'POST',
+        body: { fromProduct: btn.dataset.brasilProduct, fromColor: btn.dataset.brasilColor }
+      });
+      upsertProduct(data.product);
+      renderProducts();
+      showFlash(data.message || 'Color agregado.');
+    } catch (err) {
+      btn.disabled = false;
+      showFlash(err.message, true);
+    }
   });
   $('editorColorPhotos')?.addEventListener('change', async e => {
     if (e.target.closest('[data-color-available]')) {
