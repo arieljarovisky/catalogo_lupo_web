@@ -321,7 +321,7 @@ function cardVariantsHtml(p) {
   return colorsHtml || sizesHtml ? `<div class="card-variants">${colorsHtml}${sizesHtml}</div>` : '';
 }
 function productImage(p) {
-  return assetUrl(p && p.image);
+  return assetUrl(p && p.image) || '/assets/sin-foto.svg';
 }
 function assetUrl(src) {
   const value = String(src || '').trim();
