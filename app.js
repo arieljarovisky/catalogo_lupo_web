@@ -1334,6 +1334,10 @@ function computeFiltered() {
     if (state.badge && p.badge !== state.badge) return false;
     return true;
   }).sort((a, b) => {
+    // Los discontinuados van al final, con cualquier orden.
+    const ad = a.discontinued ? 1 : 0;
+    const bd = b.discontinued ? 1 : 0;
+    if (ad !== bd) return ad - bd;
     const chosen = compareBySort(a, b);
     if (chosen) return chosen;
     // En un catálogo armado en el admin, el orden "recomendado" es el que se eligió ahí.
@@ -1437,13 +1441,14 @@ function card(p) {
     : totalStock > 0
       ? `<div class="product-stock-pill">${totalStock} u. en stock</div>`
       : `<div class="product-stock-pill out">Sin stock</div>`;
-  return `<article class="product">
+  const discontinuedHtml = p.discontinued ? '<div class="product-discontinued-pill">Discontinuado</div>' : '';
+  return `<article class="product${p.discontinued ? ' is-discontinued' : ''}">
     <div class="thumb" data-open="${p.id}"><img loading="lazy" decoding="async" src="${productImage(p)}" alt="${escapeHtml(title)}"><span class="badge">${escapeHtml(p.code)}</span>${offerTagHtml(p)}${favButtonHtml(p)}</div>
     <div class="info">
       <h4>${escapeHtml(title)}</h4>
       ${cardVariantsHtml(p)}
       <div class="price ${isPublicMode() ? 'locked' : priced ? '' : 'muted'}">${priceHtml(p)}</div>
-      ${stockHtml}
+      ${discontinuedHtml}${stockHtml}
       <div class="meta"><span class="pill">${escapeHtml(catalogLabel(p.catalog))}</span><span class="pill">${escapeHtml(idx?.categoryLabel || translateText(p.category))}</span></div>
       <p class="desc">${escapeHtml(idx?.desc || p.description || 'Sin descripción cargada.')}</p>
       <div class="card-actions">
@@ -1687,6 +1692,7 @@ function openModal(id) {
   $('modalMeta').innerHTML = `
     ${isPublicMode() ? '' : `<tr><td>${priceRowLabel}</td><td>${priceHtml(p)}</td></tr>`}
     <tr><td>Catálogo</td><td>${escapeHtml(catalogLabel(p.catalog))}</td></tr>
+    ${p.discontinued ? '<tr><td>Estado</td><td><span class="product-discontinued-pill">Discontinuado</span> ya no viene en el catálogo nuevo</td></tr>' : ''}
     <tr><td>Categoría</td><td>${escapeHtml(translateText(p.category))}</td></tr>
     <tr><td>Talles</td><td>${sizesFrom(p.sizes).length && String(p.sizes || '').trim() ? `<div class="card-sizes">${sizesFrom(p.sizes).map(s => `<span class="size-box">${escapeHtml(s)}</span>`).join('')}</div>` : 'No detectado'}</td></tr>
     <tr><td>Colores</td><td>${productSwatches(p).length ? `<div class="modal-swatches">${productSwatches(p).map(s => `<span class="modal-swatch">${s.bg ? `<i class="swatch" style="background:${escapeHtml(s.bg)}"></i>` : ''}${escapeHtml(s.label)}</span>`).join('')}</div>` : 'No detectado'}</td></tr>

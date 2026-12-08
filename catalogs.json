@@ -2,7 +2,7 @@
   {
     "id": "cuecas",
     "name": "Lupo Cuecas PV 2026",
-    "pdf": "pdfs/lupo-cuecas-pv2026.pdf",
+    "pdf": "pdfs/lupo-cuecas-oi27.pdf",
     "origin": "brasil"
   },
   {
@@ -14,25 +14,25 @@
   {
     "id": "meia-calca",
     "name": "Lupo Meia-Calça PV 2026",
-    "pdf": "pdfs/lupo-meia-calca-pv2026.pdf",
+    "pdf": "pdfs/lupo-loba-oi27.pdf",
     "origin": "brasil"
   },
   {
     "id": "meias-esportivas",
     "name": "Lupo Meias Esportivas PV 2026",
-    "pdf": "pdfs/lupo-meias-esportivas-pv2026.pdf",
+    "pdf": "pdfs/lupo-meias-esportivas-oi27.pdf",
     "origin": "brasil"
   },
   {
     "id": "meias-femininas",
     "name": "Lupo Meias Femininas PV 2026",
-    "pdf": "pdfs/lupo-meias-femininas-pv2026.pdf",
+    "pdf": "pdfs/lupo-meias-femininas-2027.pdf",
     "origin": "brasil"
   },
   {
     "id": "meias-masculinas",
     "name": "Lupo Meias Masculinas PV 2026",
-    "pdf": "pdfs/lupo-meias-masculinas-pv2026.pdf",
+    "pdf": "pdfs/lupo-meias-masculinas-2027.pdf",
     "origin": "brasil"
   },
   {
@@ -56,13 +56,13 @@
   {
     "id": "meias-baby",
     "name": "Lupo Meias Baby PV 2026",
-    "pdf": "pdfs/lupo-meias-baby-pv2026.pdf",
+    "pdf": "pdfs/lupo-meias-baby-2027.pdf",
     "origin": "brasil"
   },
   {
     "id": "meias-kids",
     "name": "Lupo Meias Kids PV 2026",
-    "pdf": "pdfs/lupo-meias-kids-pv2026.pdf",
+    "pdf": "pdfs/lupo-meias-kids-2027.pdf",
     "origin": "brasil"
   },
   {
@@ -74,7 +74,13 @@
   {
     "id": "pijamas",
     "name": "Lupo Pijamas PV 2026",
-    "pdf": "pdfs/lupo-pijamas-pv2026.pdf",
+    "pdf": "pdfs/lupo-pijamas-oi27.pdf",
+    "origin": "brasil"
+  },
+  {
+    "id": "uk",
+    "name": "Lupo UK OI 27",
+    "pdf": "pdfs/lupo-uk-oi27.pdf",
     "origin": "brasil"
   },
   {

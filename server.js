@@ -637,6 +637,10 @@ function setMeta(id, patch) {
   if (!Number.isFinite(current.sortOrder)) delete current.sortOrder;
   if (current.showStock !== false) delete current.showStock;
   const product = PRODUCT_BY_ID.get(id);
+  // Solo se guarda si difiere de lo que dice el catálogo.
+  if (typeof current.discontinued !== 'boolean' || current.discontinued === Boolean(product?.discontinued)) {
+    delete current.discontinued;
+  }
   if (!product || isLocalProduct(product) || !LOCAL_CATALOGS.has(current.argentinaCatalog)) {
     delete current.argentinaCatalog;
   }
@@ -695,6 +699,16 @@ function setMeta(id, patch) {
 
 function resolvedName(p) {
   return getMeta(p.id).name || p.name;
+}
+
+/**
+ * Discontinuado: el artículo ya no viene en el catálogo nuevo (data.js lo marca al cargar el catálogo)
+ * o el admin lo marcó a mano. Lo que se marca en el admin (true/false) pisa lo del catálogo.
+ */
+function isDiscontinued(p) {
+  const meta = getMeta(p.id);
+  if (typeof meta.discontinued === 'boolean') return meta.discontinued;
+  return Boolean(p.discontinued);
 }
 
 /** Talles del producto como texto ("P • M • G"): los cargados a mano en el admin o los del catálogo. */
@@ -1107,6 +1121,8 @@ function productAdminView(p) {
     sizeCodes: Object.fromEntries(sizesFromValue(resolvedSizes(p)).map(sz => [sz, brasilSizeCode(sz)])),
     stock: meta.stock && typeof meta.stock === 'object' ? meta.stock : {},
     showStock: meta.showStock !== false,
+    discontinued: isDiscontinued(p),
+    discontinuedInCatalog: Boolean(p.discontinued),
     badge: meta.badge || '',
     badgeText: meta.badgeText || '',
     sortOrder: Number.isFinite(meta.sortOrder) ? meta.sortOrder : null,
@@ -1188,6 +1204,7 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
       : (stockOverride !== undefined ? stockOverride : (meta.stock && typeof meta.stock === 'object' ? meta.stock : null)),
     description: p.description || '',
     tech: p.tech || [],
+    discontinued: isDiscontinued(p),
     badge: meta.badge || '',
     badgeText: meta.badgeText || '',
     sortOrder: Number.isFinite(meta.sortOrder) ? meta.sortOrder : null,
@@ -2963,6 +2980,9 @@ app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
   }
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'showStock')) {
     patch.showStock = req.body.showStock !== false;
+  }
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, 'discontinued')) {
+    patch.discontinued = Boolean(req.body.discontinued);
   }
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'hiddenColors')) {
     if (!Array.isArray(req.body.hiddenColors)) return res.status(400).json({ error: 'Colores inválidos' });
