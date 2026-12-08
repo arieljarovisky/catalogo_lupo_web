@@ -41,8 +41,9 @@ def page_lines(page):
             text = "".join(s["text"] for s in l["spans"]).strip()
             if not text:
                 continue
-            # Las fuentes son Type3 con tamaño escalado: se distingue nombre y descripción por la fuente.
-            out.append((text, l["spans"][0]["font"]))
+            # Nombre, descripción y tecnología se distinguen por fuente, tamaño y color de letra.
+            sp = l["spans"][0]
+            out.append((text, (sp["font"], round(sp["size"], 1), sp["color"])))
     return out
 
 
@@ -65,54 +66,88 @@ def join_sizes(parts):
         return ""
     out = parts[0]
     for nxt in parts[1:]:
-        if out.count("(") > out.count(")") or out.rstrip().endswith("•"):
+        if (out.count("(") > out.count(")") or out.rstrip().endswith("•")
+                or nxt.lstrip().startswith(("(", "•")) or nxt.lstrip()[:1].islower()):
             out = f"{out} {nxt}"
         else:
             break
     return re.sub(r"\s+", " ", out).strip()
 
 
+CAPTION_RE = re.compile(r"^(.+?)\s+([0-9]{4})$")
+
+
+def is_product_page(texts):
+    return any(CODE_RE.match(t) for t in texts) and any(t in ("Tamanho", "Tamanhos") for t in texts)
+
+
+def join_words(parts):
+    """Une renglones cortados con guión ("Ver-" + "dadeiro")."""
+    out = []
+    for t in parts:
+        t = t.strip()
+        if out and out[-1].endswith("-"):
+            out[-1] = out[-1][:-1] + t
+        else:
+            out.append(t)
+    return out
+
+
+def colors_on_page(lines, product_page):
+    """Colores de una página: "Cor" (código y nombre), leyenda "Preta 9990" o código arriba del nombre."""
+    texts = [t for t, _ in lines]
+    out = []
+    for i, t in enumerate(texts):
+        if COLOR_CODE_RE.match(t) and t.isdigit() and i + 1 < len(texts):
+            name = texts[i + 1].strip()
+            if name and not COLOR_CODE_RE.match(name) and not re.search(r"\d+%|^Tamanho", name):
+                out.append({"code": t, "name": name})
+        elif product_page:
+            m = CAPTION_RE.match(t)
+            if m and not re.search(r"%|\ba\b", t) and not CODE_RE.match(t):
+                out.append({"code": m.group(2), "name": m.group(1).strip()})
+    return out
+
+
 def parse_page(page):
     lines = page_lines(page)
     texts = [t for t, _ in lines]
-    if "Tamanho" not in texts and "Tamanhos" not in texts:
+    if not is_product_page(texts):
         return None
-    if not any(t in ("Cor", "Cores") for t in texts):
-        return None
-    idx = next((i for i, t in enumerate(texts) if CODE_RE.match(t)), None)
-    if idx is None:
-        return None
+    idx = next(i for i, t in enumerate(texts) if CODE_RE.match(t))
     code = texts[idx]
+    header = texts[0] if not texts[0].isdigit() else ""
+    header = re.sub(r"^LUPO\s*-\s*", "", header).strip()
     # Nombre: las líneas siguientes con la misma fuente que la primera.
     name_font = lines[idx + 1][1] if idx + 1 < len(lines) else None
     name_parts, j = [], idx + 1
     while j < len(lines) and lines[j][1] == name_font and lines[j][0] not in HEADERS:
         name_parts.append(lines[j][0])
         j += 1
+    desc_font = lines[j][1] if j < len(lines) else None
     desc_parts = []
-    while j < len(lines) and lines[j][0] not in HEADERS:
+    while j < len(lines) and lines[j][1] == desc_font and lines[j][0] not in HEADERS:
         desc_parts.append(lines[j][0])
         j += 1
-    color_tokens = section(lines, "Cor" if "Cor" in texts else "Cores", HEADERS)
-    colors = []
-    k = 0
-    while k + 1 < len(color_tokens):
-        c, n = color_tokens[k], color_tokens[k + 1]
-        if COLOR_CODE_RE.match(c) and not COLOR_CODE_RE.match(n):
-            colors.append({"code": c, "name": n})
-            k += 2
-        else:
-            k += 1
+    rest = []
+    while j < len(lines) and lines[j][0] not in ("Tamanho", "Tamanhos", "Cor", "Cores"):
+        if lines[j][0] not in HEADERS:
+            rest.append(lines[j][0])
+        j += 1
     sizes = section(lines, "Tamanho" if "Tamanho" in texts else "Tamanhos", HEADERS)
-    tech = section(lines, "Tecnologia", HEADERS)
-    linha = section(lines, "Linha", HEADERS)
+    desc = " ".join(join_words(desc_parts))
+    if "." not in desc and len(desc) < 60:
+        # Sin descripción (ej. pijamas): lo que vino son etiquetas de tecnología.
+        rest = desc_parts + rest
+        desc = ""
+    tech = section(lines, "Tecnologia", HEADERS) if "Tecnologia" in texts else join_words(rest)
     return {
         "code": code,
-        "name": " ".join(name_parts).strip(),
-        "description": " ".join(desc_parts).strip(),
-        "tech": tech,
-        "linha": " ".join(linha).strip(),
-        "colors": colors,
+        "name": re.sub(r"\s+", " ", " ".join(join_words(name_parts))).strip(),
+        "description": re.sub(r"\s+", " ", desc).strip(),
+        "tech": [re.sub(r"\s+", " ", t).strip() for t in tech if t.strip()],
+        "linha": header or " ".join(section(lines, "Linha", HEADERS)).strip(),
+        "colors": colors_on_page(lines, True),
         "sizes": join_sizes(sizes),
     }
 
@@ -167,10 +202,24 @@ def main():
         family.setdefault(norm(p["code"])[:5], p)
     doc = pymupdf.open(args.pdf)
     os.makedirs("assets/products", exist_ok=True)
-    out, seen = [], set()
+    parsed = []
     for i, page in enumerate(doc):
         info = parse_page(page)
-        if not info or norm(info["code"]) in seen:
+        if info:
+            info["_page"] = i
+            parsed.append(info)
+        elif parsed:
+            # Página de colores del artículo anterior.
+            for c in colors_on_page(page_lines(page), False):
+                parsed[-1]["colors"].append(c)
+    out, seen = [], set()
+    for info in parsed:
+        i, page = info["_page"], doc[info["_page"]]
+        uniq = {}
+        for c in info["colors"]:
+            uniq.setdefault(c["code"], c)
+        info["colors"] = sorted(uniq.values(), key=lambda c: c["code"])
+        if norm(info["code"]) in seen:
             continue
         seen.add(norm(info["code"]))
         page_no = i + 1

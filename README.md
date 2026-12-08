@@ -100,6 +100,10 @@ node scripts/merge-catalog.js --catalog "Medias 2026" nuevos.json --dry-run   # 
 node scripts/merge-catalog.js --catalog "Medias 2026" nuevos.json             # escribe data.js
 ```
 
+Para los catálogos de Lupo Brasil: `python3 scripts/extract-brasil-catalog.py pdfs/<pdf> --catalog "<catálogo>" --slug <nombre>`
+arma el JSON (y guarda la foto de cada artículo nuevo). Si solo se tiene el texto del PDF, `scripts/extract-brasil-text.py`
+sirve para actualizar y marcar discontinuados (los nuevos quedan sin foto).
+
 - Los que ya estaban (mismo código) se actualizan y **conservan su id**: no se pierden precios, fotos, etiquetas ni stock.
 - Los nuevos se agregan y se publican solos la primera vez.
 - Los que ya no vienen **no se borran**: quedan con `discontinued: true`, se ven con la marca "Discontinuado" y van al final.

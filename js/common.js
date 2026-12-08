@@ -99,6 +99,7 @@ window.LupoCommon = (() => {
     'Lupo Meias Kids PV 2026': 'Medias kids (Brasil)',
     'Lupo Kids Seamless PV 2026': 'Kids seamless (Brasil)',
     'Lupo Pijamas PV 2026': 'Pijamas (Brasil)',
+    'Lupo UK OI 27': 'UK infantil (Brasil)',
     'Lupo Pijamas Invierno': 'Pijamas invierno',
     'Lupo Pijamas Verano': 'Pijamas verano'
   };
