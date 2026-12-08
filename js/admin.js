@@ -137,7 +137,7 @@ function filteredProducts() {
     if (fob === 'with' && !Number.isFinite(p.fobUsd)) return false;
     if (fob === 'without' && Number.isFinite(p.fobUsd)) return false;
     const shownCatalog = catalogNameFor(p);
-    const blob = normalizeText([p.code, translateText(p.name), catalogLabel(shownCatalog), shownCatalog, catalogLabel(p.catalog), p.catalog, p.category].join(' '));
+    const blob = normalizeText([p.code, translateText(p.name), catalogLabel(shownCatalog), shownCatalog, catalogLabel(p.catalog), p.catalog, p.category, p.discontinued ? 'discontinuado' : ''].join(' '));
     return !q || blob.includes(q);
   }).sort((a, b) => {
     const al = LINGERIE_CATALOGS.has(catalogNameFor(a)) ? 0 : 1;
@@ -232,7 +232,7 @@ function renderProducts() {
       <td><button class="thumb-edit" type="button" data-edit="${escapeHtml(p.id)}" title="Editar foto"><img class="thumb-mini" loading="lazy" decoding="async" src="${escapeHtml(adminImage(p))}" alt=""></button></td>
       <td class="col-local-only"><input class="sort-order-input" type="number" min="0" step="1" inputmode="numeric" data-sort="${escapeHtml(p.id)}" value="${escapeHtml(String(orderVal))}" placeholder="—" title="Menor número = aparece antes"></td>
       <td><b>${escapeHtml(p.code)}</b></td>
-      <td>${escapeHtml(translateText(p.name))}</td>
+      <td>${escapeHtml(translateText(p.name))}${p.discontinued ? '<div class="mini-tag" style="margin-top:4px;background:#ececec;color:#555;">Discontinuado</div>' : ''}</td>
       <td>${escapeHtml(catalogLabel(shownCatalog))}${catalogNote}</td>
       <td>${escapeHtml(formatFob(p.fobUsd))}</td>
       <td>${href ? `<a class="btn btn-ghost" href="${escapeHtml(href)}" target="_blank" rel="noopener">PDF</a>` : '—'}</td>
@@ -288,6 +288,7 @@ function fillEditor(p) {
     $('editorBadge').value = p.badge || '';
   }
   $('editorBadgeText').value = p.badgeText || '';
+  if ($('editorDiscontinued')) $('editorDiscontinued').checked = Boolean(p.discontinued);
   if ($('editorSortOrder')) $('editorSortOrder').value = Number.isFinite(p.sortOrder) ? p.sortOrder : '';
   $('restoreImageBtn').disabled = !p.hasCustomImage;
   $('restoreNameBtn').disabled = !p.hasCustomName;
@@ -1617,6 +1618,7 @@ async function init() {
         name,
         badge: $('editorBadge').value,
         badgeText: $('editorBadgeText').value,
+        ...($('editorDiscontinued') ? { discontinued: Boolean($('editorDiscontinued').checked) } : {}),
         sortOrder: $('editorSortOrder')?.value.trim() === '' ? null : Number($('editorSortOrder').value)
       };
       const hiddenColors = readEditorHiddenColors();

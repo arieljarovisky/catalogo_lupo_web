@@ -90,3 +90,19 @@ curl -H "x-api-key: TU_CLAVE" "https://catalogo.lupo.ar/api/v1/brasil/products?o
 ```
 
 Respuesta: `{ total, generatedAt, catalogs: [{ catalog, count }], products: [{ id, code, name, category, catalog, origin, fobUsd, stock, sizes, colors, image, images, pdf, page, description, tech, badge, ... }] }`. Las URLs de imágenes y PDF vienen absolutas.
+
+## Catálogos nuevos y artículos discontinuados
+
+Cuando llega un catálogo nuevo, los artículos se extraen del PDF (scripts `extract_*.py`) a un JSON y se cargan con:
+
+```bash
+node scripts/merge-catalog.js --catalog "Medias 2026" nuevos.json --dry-run   # muestra qué cambia
+node scripts/merge-catalog.js --catalog "Medias 2026" nuevos.json             # escribe data.js
+```
+
+- Los que ya estaban (mismo código) se actualizan y **conservan su id**: no se pierden precios, fotos, etiquetas ni stock.
+- Los nuevos se agregan y se publican solos la primera vez.
+- Los que ya no vienen **no se borran**: quedan con `discontinued: true`, se ven con la marca "Discontinuado" y van al final.
+
+En `/admin`, el editor de cada producto tiene la casilla **Discontinuado** para marcarlo o desmarcarlo a mano
+(pisa lo que diga el catálogo). Buscando "discontinuado" en la lista del admin aparecen todos.
