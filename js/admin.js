@@ -191,7 +191,7 @@ function renderLabels() {
 }
 
 function adminImage(p) {
-  const src = String(p.image || '');
+  const src = String(p.image || '/assets/sin-foto.svg');
   if (!src || src.startsWith('http') || src.includes('?')) return src;
   return `${src}?v=5`;
 }
