@@ -214,8 +214,24 @@ function publicUser(user) {
     role: user.role,
     priceListId: user.priceListId || null,
     discountPercent: parseDiscountPercent(user.discountPercent),
-    showStock: canSeeStock(user)
+    showStock: canSeeStock(user),
+    brasilAccess: canOrderBrasil(user),
+    brasilPriceListId: user.brasilPriceListId || null
   };
+}
+
+// Pedidos a Brasil: los admin siempre; un cliente solo con el permiso y una lista de precios para Brasil.
+function canOrderBrasil(user) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  return user.brasilAccess === true && Boolean(getListById(user.brasilPriceListId));
+}
+
+function requireBrasil(req, res, next) {
+  requireAuth(req, res, () => {
+    if (!canOrderBrasil(req.user)) return res.status(403).json({ error: 'No autorizado' });
+    next();
+  });
 }
 
 // Stock: solo con sesión. Los admin siempre lo ven; un cliente solo si el admin lo habilitó.
@@ -1344,7 +1360,7 @@ function orderTotalsArs(items) {
   return { subtotal, iva, total };
 }
 
-function buildOrderExcelRows({ clientName, username, items, notes, currency = 'ARS' }) {
+function buildOrderExcelRows({ clientName, username, items, notes, currency = 'ARS', kind = '' }) {
   const isFob = currency === 'USD';
   const priceKey = isFob ? 'fobUsd' : 'priceArs';
   const priceLabel = isFob ? 'Precio FOB USD' : 'Precio ARS';
@@ -1373,7 +1389,7 @@ function buildOrderExcelRows({ clientName, username, items, notes, currency = 'A
   const info = [
     ['Cliente', clientName],
     ['Usuario', username],
-    ['Tipo', isFob ? 'Pedido Brasil (FOB)' : 'Pedido mayorista'],
+    ['Tipo', kind || (isFob ? 'Pedido Brasil (FOB)' : 'Pedido mayorista')],
     ['Fecha', new Date().toLocaleString('es-AR')],
     ['Unidades', qtyTotal]
   ];
@@ -1390,6 +1406,11 @@ function buildOrderExcelRows({ clientName, username, items, notes, currency = 'A
   }
   info.push(['Notas', notes || '']);
   return [...info, [], header, ...body];
+}
+
+/** El Excel de un pedido Brasil de un cliente va en pesos (no muestra el FOB); el del admin, en FOB. */
+function brasilExcelCurrency(user) {
+  return user && user.role !== 'admin' ? { currency: 'ARS', kind: 'Pedido Brasil' } : { currency: 'USD' };
 }
 
 function buildOrderExcelXlsx(opts) {
@@ -1500,7 +1521,7 @@ function sendHtmlIfAuth(file, role) {
   return (req, res) => {
     const user = getSessionUser(req);
     if (!user) return res.redirect('/login');
-    if (role && user.role !== role) return res.redirect('/');
+    if (role === 'brasil' ? !canOrderBrasil(user) : (role && user.role !== role)) return res.redirect('/');
     res.sendFile(path.join(ROOT, file));
   };
 }
@@ -1720,8 +1741,8 @@ app.get('/sitemap.xml', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.type('application/xml').send(seo.renderSitemap(seo.siteBaseUrl(req, IS_VERCEL), publicSeoIndex()));
 });
-app.get('/brasil', sendHtmlIfAuth('catalogo-app.html', 'admin'));
-app.get('/brasil/pedido', sendHtmlIfAuth('pedido-brasil.html', 'admin'));
+app.get('/brasil', sendHtmlIfAuth('catalogo-app.html', 'brasil'));
+app.get('/brasil/pedido', sendHtmlIfAuth('pedido-brasil.html', 'brasil'));
 app.get('/admin', sendHtmlIfAuth('admin.html', 'admin'));
 
 app.post('/api/login', async (req, res) => {
@@ -2225,12 +2246,47 @@ function parseMayoristaOrderItems(incoming, user) {
   return items;
 }
 
-function parseBrasilOrderItems(incoming) {
+/** Producto de una línea de pedido Brasil: por id, o por código si el id no llegó. */
+function productForOrderLine(productId, code) {
+  const byId = productId ? PRODUCT_BY_ID.get(productId) : null;
+  if (byId) return byId;
+  const key = String(code || '').trim().toUpperCase();
+  if (!key) return null;
+  return PRODUCTS.find(p => !isLocalProduct(p) && String(p.code || '').trim().toUpperCase() === key)
+    || PRODUCTS.find(p => String(p.code || '').trim().toUpperCase() === key) || null;
+}
+
+/**
+ * Líneas de un pedido Brasil. El admin pide en FOB (como viene del navegador). Un cliente con
+ * permiso pide en pesos: el precio se recalcula en el servidor con su lista para Brasil, y el
+ * FOB se completa desde el catálogo para que el admin lo vea en Pedidos Brasil.
+ */
+function parseBrasilOrderItems(incoming, user) {
   const items = [];
+  const client = Boolean(user && user.role !== 'admin');
+  const priceOf = client ? listPriceGetter(getListById(user.brasilPriceListId)) : null;
+  const discountPercent = client ? parseDiscountPercent(user.discountPercent) : 0;
   for (const raw of incoming) {
     const code = String(raw?.code || '').trim().slice(0, 40);
     const qty = Math.max(1, Math.min(9999, parseInt(raw?.qty, 10) || 0));
     if (!code || !qty) continue;
+    if (client) {
+      const productId = String(raw?.productId || '').trim().slice(0, 80);
+      const p = productForOrderLine(productId, code);
+      const price = p ? applyDiscount(priceOf(p), discountPercent).priceArs : null;
+      items.push({
+        productId: p ? p.id : productId,
+        code,
+        name: String(raw?.name || '').trim().slice(0, 160),
+        size: String(raw?.size || '').trim().slice(0, 40),
+        colorCode: String(raw?.colorCode || '').trim().slice(0, 40),
+        colorName: String(raw?.colorName || '').trim().slice(0, 80),
+        qty,
+        priceArs: Number.isFinite(price) ? price : null,
+        fobUsd: p && Number.isFinite(p.fobUsd) ? p.fobUsd : null
+      });
+      continue;
+    }
     const fob = Number(raw?.fobUsd);
     items.push({
       code,
@@ -2535,19 +2591,32 @@ app.get('/api/admin/lupohub-stock', requireAdmin, async (req, res) => {
   res.json(out);
 });
 
-app.get('/api/admin/catalog-brasil', requireAdmin, async (req, res) => {
+app.get('/api/admin/catalog-brasil', requireBrasil, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   // Stock de LupoHub (solo informativo en el pedido FOB). Sin LupoHub queda el stock cargado a mano.
   const lupohubIndex = await loadLupohubIndex();
+  const admin = req.user.role === 'admin';
+  // Un cliente con permiso ve precios en pesos de su lista para Brasil, nunca el FOB.
+  const priceOf = admin ? null : listPriceGetter(getListById(req.user.brasilPriceListId));
+  const discountPercent = admin ? 0 : parseDiscountPercent(req.user.discountPercent);
+  const seesStock = admin || canSeeStock(req.user);
   // Solo los artículos de los catálogos de Brasil: los catálogos argentinos repiten los mismos códigos.
-  const items = PRODUCTS.filter(p => !isLocalProduct(p)).map(p => catalogProduct(p, null, {
-    includeFob: true,
-    stock: effectiveStock(p, lupohubIndex)
-  }));
+  const items = PRODUCTS.filter(p => !isLocalProduct(p)).map(p => {
+    if (admin) return catalogProduct(p, null, { includeFob: true, stock: effectiveStock(p, lupohubIndex) });
+    const priced = applyDiscount(priceOf(p), discountPercent);
+    const showStock = seesStock && productShowsStock(p);
+    return catalogProduct(p, priced.priceArs, {
+      priceArsOriginal: priced.priceArsOriginal,
+      includeStock: showStock,
+      stock: showStock ? effectiveStock(p, lupohubIndex) : null
+    });
+  });
   sendGzipJson(req, res, {
     products: items,
     catalogs: catalogSummaries(items),
     labels: db.customLabels || [],
-    mode: 'brasil'
+    mode: 'brasil',
+    currency: admin ? 'USD' : 'ARS'
   });
 });
 
@@ -2634,11 +2703,11 @@ async function reusableDraftToken(raw) {
 
 // "Guardar pedido": queda en /admin → Pedidos Brasil como guardado, sin enviarlo ni vaciar el pedido.
 // Volver a guardar el mismo pedido actualiza ese registro (el navegador manda el token que recibió).
-app.post('/api/admin/orders-brasil/save', requireAdmin, async (req, res) => {
+app.post('/api/admin/orders-brasil/save', requireBrasil, async (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
     const notes = String(req.body?.notes || '').trim().slice(0, 800);
-    const items = parseBrasilOrderItems(incoming);
+    const items = parseBrasilOrderItems(incoming, req.user);
     const validationError = validateOrderInput(incoming, items);
     if (validationError) return res.status(400).json({ error: validationError });
     const previous = await reusableDraftToken(req.body?.draftToken);
@@ -2649,7 +2718,7 @@ app.post('/api/admin/orders-brasil/save', requireAdmin, async (req, res) => {
       username: req.user.username,
       items,
       notes,
-      currency: 'USD'
+      ...brasilExcelCurrency(req.user)
     });
     await persistOrder(token, filename, xlsx);
     await brasilOrders.record({ token, user: req.user, items, notes, filename, status: 'guardado' });
@@ -2660,11 +2729,11 @@ app.post('/api/admin/orders-brasil/save', requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
+app.post('/api/admin/orders-brasil', requireBrasil, async (req, res) => {
   try {
   const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
   const notes = String(req.body?.notes || '').trim().slice(0, 800);
-  const items = parseBrasilOrderItems(incoming);
+  const items = parseBrasilOrderItems(incoming, req.user);
   const validationError = validateOrderInput(incoming, items);
   if (validationError) return res.status(400).json({ error: validationError });
   // Si el pedido se había guardado antes ("Guardar pedido"), se envía ese mismo: pasa de guardado a enviado.
@@ -2675,7 +2744,7 @@ app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
     username: req.user.username,
     items,
     notes,
-    currency: 'USD'
+    ...brasilExcelCurrency(req.user)
   });
   await persistOrder(token, filename, xlsx);
   // Historial de pedidos Brasil (/admin → Pedidos Brasil). Si falla, el pedido igual sale.
@@ -2686,14 +2755,17 @@ app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
   }
   const excelUrl = `${publicBaseUrl(req)}/pedido/${token}`;
   const qtyTotal = items.reduce((sum, item) => sum + item.qty, 0);
-  const moneyTotal = items.reduce((sum, item) => sum + (Number.isFinite(item.fobUsd) ? item.fobUsd * item.qty : 0), 0);
+  const clientOrder = req.user.role !== 'admin';
+  const moneyTotal = clientOrder
+    ? orderTotalsArs(items).subtotal
+    : items.reduce((sum, item) => sum + (Number.isFinite(item.fobUsd) ? item.fobUsd * item.qty : 0), 0);
   const phone = normalizeWhatsapp(db.settings?.whatsappNumber);
   const message = [
-    'Pedido Lupo Brasil (FOB)',
+    clientOrder ? 'Pedido Lupo Brasil' : 'Pedido Lupo Brasil (FOB)',
     `Cliente: ${req.user.name || req.user.username}`,
     `Usuario: ${req.user.username}`,
     `${items.length} línea${items.length === 1 ? '' : 's'} · ${qtyTotal} unidad${qtyTotal === 1 ? '' : 'es'}`,
-    moneyTotal ? `Total FOB: USD ${moneyTotal.toFixed(2)}` : '',
+    moneyTotal ? (clientOrder ? `Total: ${formatArsServer(moneyTotal)} + IVA` : `Total FOB: USD ${moneyTotal.toFixed(2)}`) : '',
     notes ? `Notas: ${notes}` : '',
     '',
     'Excel del pedido:',
@@ -2846,10 +2918,10 @@ app.get('/api/admin/orders-brasil/:token', requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/admin/orders-brasil/export', requireAdmin, (req, res) => {
+app.post('/api/admin/orders-brasil/export', requireBrasil, (req, res) => {
   try {
     const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
-    const items = parseBrasilOrderItems(incoming);
+    const items = parseBrasilOrderItems(incoming, req.user);
     const validationError = validateOrderInput(incoming, items);
     if (validationError) return res.status(400).json({ error: validationError });
     const filename = `pedido-brasil-${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -3757,7 +3829,7 @@ function cartModeFor(req, res) {
     res.status(400).json({ error: 'Modo de pedido no válido' });
     return '';
   }
-  if (mode === 'brasil' && req.user.role !== 'admin') {
+  if (mode === 'brasil' && !canOrderBrasil(req.user)) {
     res.status(403).json({ error: 'No autorizado' });
     return '';
   }
@@ -3902,6 +3974,17 @@ app.get('/api/admin/users', requireAdmin, (req, res) => {
   });
 });
 
+/** Permiso de pedidos a Brasil de un cliente: hace falta elegir la lista de precios para Brasil. */
+function brasilAccessFromBody(body) {
+  const brasilAccess = body?.brasilAccess === true;
+  const id = String(body?.brasilPriceListId || '');
+  const brasilPriceListId = getListById(id) ? id : '';
+  if (brasilAccess && !brasilPriceListId) {
+    return { error: 'Para pedir a Brasil elegí la lista de precios de Brasil.', brasilAccess: false, brasilPriceListId };
+  }
+  return { brasilAccess, brasilPriceListId };
+}
+
 app.post('/api/admin/users', requireAdmin, async (req, res) => {
   const username = String(req.body?.username || '').trim().toLowerCase();
   const name = String(req.body?.name || '').trim() || username;
@@ -3917,6 +4000,8 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
   if (!getListById(priceListId)) {
     return res.status(400).json({ error: 'Lista de precios inválida' });
   }
+  const brasil = brasilAccessFromBody(req.body);
+  if (brasil.error) return res.status(400).json({ error: brasil.error });
   const user = {
     id: uid(),
     username,
@@ -3925,7 +4010,9 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
     role,
     priceListId,
     discountPercent: parseDiscountPercent(req.body?.discountPercent),
-    showStock: req.body?.showStock === true
+    showStock: req.body?.showStock === true,
+    brasilAccess: brasil.brasilAccess,
+    brasilPriceListId: brasil.brasilPriceListId
   };
   if (USE_PG) {
     await insertPgUser(user);
@@ -3962,6 +4049,15 @@ app.patch('/api/admin/users/:id', requireAdmin, async (req, res) => {
   }
   if (typeof req.body?.showStock === 'boolean') {
     user.showStock = req.body.showStock;
+  }
+  if (typeof req.body?.brasilAccess === 'boolean' || req.body?.brasilPriceListId !== undefined) {
+    const next = brasilAccessFromBody({
+      brasilAccess: typeof req.body.brasilAccess === 'boolean' ? req.body.brasilAccess : user.brasilAccess === true,
+      brasilPriceListId: req.body.brasilPriceListId !== undefined ? req.body.brasilPriceListId : user.brasilPriceListId
+    });
+    if (next.error) return res.status(400).json({ error: next.error });
+    user.brasilAccess = next.brasilAccess;
+    user.brasilPriceListId = next.brasilPriceListId;
   }
   if (req.body?.password) {
     const password = String(req.body.password);

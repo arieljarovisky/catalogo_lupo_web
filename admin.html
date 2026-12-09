@@ -321,6 +321,13 @@
         <label class="label-check">
           <input id="userShowStock" type="checkbox"> Puede ver stock
         </label>
+        <label class="label-check">
+          <input id="userBrasilAccess" type="checkbox"> Puede pedir a Brasil
+        </label>
+        <div class="field">
+          <label for="userBrasilList">Lista para Brasil</label>
+          <select id="userBrasilList"></select>
+        </div>
         <button class="btn btn-black" type="submit">Crear usuario</button>
       </form>
       <div class="admin-table-wrap">
@@ -333,6 +340,7 @@
               <th>Lista</th>
               <th>Desc. %</th>
               <th>Ve stock</th>
+              <th title="Puede entrar a /brasil y armar pedidos a Brasil con su lista de precios en pesos">Pide a Brasil</th>
               <th>Nueva clave</th>
               <th></th>
             </tr>
