@@ -106,18 +106,66 @@
     }
     return bestScore >= 12 ? best : null;
   }
-  function lineImage(item) {
+  // Los "colores" sacados de los PDF de Brasil (assets/colors/<catálogo>-<código>-NN.jpg, fuera de
+  // assets/colors/white/) son recortes de la grilla de muestras ("Cor 0540 2143 …"), no fotos del
+  // producto: nunca se usan como foto de la línea. Las fotos subidas a mano sí.
+  function isSwatchCrop(src) {
+    return /(^|\/)assets\/colors\/(?!white\/)[^/]+$/i.test(String(src || '').split('?')[0]);
+  }
+  function colorPhoto(color) {
+    if (!color?.image) return '';
+    if (!color.hasCustomImage && isSwatchCrop(color.image)) return '';
+    return color.image;
+  }
+  function colorKey(value) {
+    return normalizeText(translateText(String(value || '')));
+  }
+  // Fotos de cada color por código de artículo, juntando todos los catálogos que lo traen
+  // (p. ej. LSport Varejo y Conjuntos repiten el mismo artículo con fotos de colores distintos).
+  let photoByCodeColor = new Map();
+  function buildPhotoIndex() {
+    photoByCodeColor = new Map();
+    for (const p of products) {
+      const key = normalizeCodeKey(p.code);
+      if (!key) continue;
+      for (const c of p.colors || []) {
+        const src = colorPhoto(c);
+        if (!src) continue;
+        for (const k of [`${key}|#${c.code}`, `${key}|${colorKey(c.name)}`]) {
+          if (!photoByCodeColor.has(k)) photoByCodeColor.set(k, src);
+        }
+      }
+    }
+  }
+  function findLineColor(product, item) {
+    const code = String(item.colorCode || '');
+    const name = colorKey(item.colorName);
+    const colors = product?.colors || [];
+    return colors.find(c => String(c.code) === code)
+      || (name ? colors.find(c => colorKey(c.name) === name) : null)
+      || null;
+  }
+  /** Foto de la línea: la del color pedido; si ese color no tiene foto, la principal del artículo. */
+  function lineImageInfo(item) {
     const product = findProduct(item);
     const code = String(item.colorCode || '');
-    if (product && code && code !== SURTIDO_COLOR && code !== '-') {
-      const color = (product.colors || []).find(c => String(c.code) === code)
-        || (product.colors || []).find(c => normalizeText(c.name) === normalizeText(item.colorName || ''))
-        || (product.colors || []).find(c => normalizeText(translateText(c.name || '')) === normalizeText(translateText(item.colorName || '')));
-      if (color?.image) return assetUrl(color.image);
+    const hasColor = code && code !== SURTIDO_COLOR && code !== '-';
+    if (hasColor) {
+      const own = colorPhoto(findLineColor(product, item));
+      if (own) return { src: assetUrl(own), exact: true };
+      const key = normalizeCodeKey(product?.code || item.code);
+      const shared = photoByCodeColor.get(`${key}|#${code}`) || photoByCodeColor.get(`${key}|${colorKey(item.colorName)}`);
+      if (shared) return { src: assetUrl(shared), exact: true };
     }
-    if (item.image) return assetUrl(item.image);
-    if (product?.image) return assetUrl(product.image);
-    return '';
+    const fallback = [product?.image, item.image].find(src => src && !isSwatchCrop(src));
+    return { src: fallback ? assetUrl(fallback) : '', exact: !hasColor };
+  }
+  function lineImage(item) {
+    return lineImageInfo(item).src;
+  }
+  function lineSwatch(item) {
+    const color = findLineColor(findProduct(item), item);
+    return color?.hex || '';
   }
   function enrichCartImages() {
     cart = cart.map(item => {
@@ -147,12 +195,17 @@
       return;
     }
     grid.innerHTML = cart.map((item, index) => {
-      const src = lineImage(item);
+      const { src, exact } = lineImageInfo(item);
       const img = src
         ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(item.name || item.code)}" loading="lazy">`
         : `<div class="pedido-thumb-empty">Sin foto</div>`;
+      // Si no hay foto de este color se ve la del artículo, avisando que es de otro color.
+      const hex = !exact ? lineSwatch(item) : '';
+      const note = src && !exact
+        ? `<span class="pedido-thumb-note">${hex ? `<i style="background:${escapeHtml(hex)}"></i>` : ''}Sin foto de este color</span>`
+        : '';
       return `<article class="pedido-card" data-index="${index}">
-        <div class="pedido-thumb">${img}</div>
+        <div class="pedido-thumb">${img}${note}</div>
         <div class="pedido-card-body">
           <strong class="pedido-code">${escapeHtml(item.code)}</strong>
           <h3>${escapeHtml(item.name || '')}</h3>
@@ -240,6 +293,7 @@
     const catalog = await api('/api/admin/catalog-brasil');
     products = catalog.products || [];
     productById = new Map(products.map(p => [p.id, p]));
+    buildPhotoIndex();
     productByCode = new Map();
     for (const p of products) {
       const key = normalizeCodeKey(p.code);
