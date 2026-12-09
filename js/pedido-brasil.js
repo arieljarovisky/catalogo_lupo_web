@@ -1,5 +1,7 @@
 (() => {
-  const { escapeHtml, translateText, normalizeText, formatFob, api, logout } = window.LupoCommon;
+  const { escapeHtml, translateText, normalizeText, formatFob, formatArs, api, logout } = window.LupoCommon;
+  // El admin pide en FOB USD; un cliente con permiso, en pesos con su lista para Brasil.
+  let fobPricing = true;
   const $ = id => document.getElementById(id);
   const SURTIDO_COLOR = 'SURTIDO';
 
@@ -70,8 +72,9 @@
   }
   function cartTotalMoney() {
     return cart.reduce((sum, item) => {
-      if (!Number.isFinite(item.fobUsd)) return sum;
-      return sum + item.fobUsd * Number(item.qty || 0);
+      const price = fobPricing ? item.fobUsd : item.priceArs;
+      if (!Number.isFinite(price)) return sum;
+      return sum + price * Number(item.qty || 0);
     }, 0);
   }
   function showFlash(text, err = false) {
@@ -179,7 +182,7 @@
     const total = cartTotalQty();
     const money = cartTotalMoney();
     $('pedidoSummary').textContent = total
-      ? `${cart.length} línea${cart.length === 1 ? '' : 's'} · ${total} unidad${total === 1 ? '' : 'es'} · ${formatFob(money)}`
+      ? `${cart.length} línea${cart.length === 1 ? '' : 's'} · ${total} unidad${total === 1 ? '' : 'es'} · ${fobPricing ? formatFob(money) : `${formatArs(money)} + IVA`}`
       : 'Sin artículos';
     $('sendBtn').disabled = !cart.length;
     $('clearBtn').disabled = !cart.length;
@@ -212,7 +215,9 @@
           <div class="pedido-meta">
             <span>Talle <b>${escapeHtml(item.size || '—')}</b></span>
             <span>Color <b>${escapeHtml(item.colorName || item.colorCode || '—')}</b></span>
-            <span>FOB <b>${escapeHtml(Number.isFinite(item.fobUsd) ? formatFob(item.fobUsd) : 'Consultar')}</b></span>
+            ${fobPricing
+              ? `<span>FOB <b>${escapeHtml(Number.isFinite(item.fobUsd) ? formatFob(item.fobUsd) : 'Consultar')}</b></span>`
+              : `<span>Precio <b>${escapeHtml(Number.isFinite(item.priceArs) ? formatArs(item.priceArs) : 'Consultar')}</b></span>`}
           </div>
           <div class="pedido-card-actions">
             <label class="cart-qty-label">
@@ -291,11 +296,13 @@
   async function init() {
     const me = await api('/api/me');
     currentUser = me.user;
-    if (currentUser.role !== 'admin') {
+    if (currentUser.role !== 'admin' && !currentUser.brasilAccess) {
       window.location.href = '/';
       return;
     }
     const catalog = await api('/api/admin/catalog-brasil');
+    fobPricing = catalog.currency !== 'ARS';
+    if (!fobPricing && $('pedidoCurrency')) $('pedidoCurrency').textContent = 'Precios en pesos + IVA';
     products = catalog.products || [];
     productById = new Map(products.map(p => [p.id, p]));
     buildPhotoIndex();

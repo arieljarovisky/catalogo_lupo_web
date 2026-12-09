@@ -14,6 +14,8 @@ const brasilMode = (() => {
   if (path === '/brasil') return true;
   return new URLSearchParams(location.search).get('pedido') === 'brasil';
 })();
+// En /brasil el admin ve FOB USD; un cliente con permiso ve precios en pesos de su lista para Brasil.
+let fobPricing = brasilMode;
 const PAGE_SIZE = 36;
 const productIndex = new Map();
 let products = [];
@@ -743,7 +745,7 @@ function importOrderRows(rows, { notes, replace = true } = {}) {
       colorCode: color.code,
       colorName: color.name,
       image: colorMainPhoto(color).replace(/\?v=\d+$/, '').replace(/^\//, '') || product?.image || '',
-      priceArs: null,
+      priceArs: !fobPricing && Number.isFinite(product?.priceArs) ? product.priceArs : null,
       fobUsd: Number.isFinite(product?.fobUsd) ? product.fobUsd : null,
       qty: row.qty
     });
@@ -858,35 +860,35 @@ function cartTotalQty() {
 }
 function cartTotalMoney() {
   return cart.reduce((sum, item) => {
-    const price = brasilMode ? item.fobUsd : item.priceArs;
+    const price = fobPricing ? item.fobUsd : item.priceArs;
     if (!Number.isFinite(price)) return sum;
     return sum + price * Number(item.qty || 0);
   }, 0);
 }
 function formatCatalogPrice(p) {
-  if (brasilMode) {
+  if (fobPricing) {
     return Number.isFinite(p.fobUsd) ? formatFob(p.fobUsd) : 'Consultar';
   }
   return formatArs(p.priceArs);
 }
 function formatLinePrice(item) {
-  if (brasilMode) {
+  if (fobPricing) {
     return Number.isFinite(item.fobUsd) ? formatFob(item.fobUsd) : 'Consultar';
   }
   return formatArs(item.priceArs);
 }
 function hasCatalogPrice(p) {
-  return brasilMode ? Number.isFinite(p.fobUsd) : Number.isFinite(p.priceArs);
+  return fobPricing ? Number.isFinite(p.fobUsd) : Number.isFinite(p.priceArs);
 }
 function hasDiscountPrice(p) {
-  return !brasilMode
+  return !fobPricing
     && Number.isFinite(p.priceArs)
     && Number.isFinite(p.priceArsOriginal)
     && p.priceArsOriginal > p.priceArs;
 }
 function priceHtml(p) {
   if (isPublicMode()) return `${LOCK_ICON}<span>Precio solo clientes</span>`;
-  if (brasilMode) return escapeHtml(formatCatalogPrice(p));
+  if (fobPricing) return escapeHtml(formatCatalogPrice(p));
   if (!Number.isFinite(p.priceArs)) return escapeHtml('Consultar');
   if (hasDiscountPrice(p)) {
     return `<span class="price-original">${escapeHtml(formatArs(p.priceArsOriginal))}</span>`
@@ -895,7 +897,7 @@ function priceHtml(p) {
   return escapeHtml(formatArs(p.priceArs)) + IVA_TAG;
 }
 function linePriceHtml(item) {
-  if (brasilMode) return escapeHtml(formatLinePrice(item));
+  if (fobPricing) return escapeHtml(formatLinePrice(item));
   if (!Number.isFinite(item.priceArs)) return escapeHtml('Consultar');
   if (hasDiscountPrice(item)) {
     return `<span class="price-original">${escapeHtml(formatArs(item.priceArsOriginal))}</span>`
@@ -921,7 +923,7 @@ function updateOrderDock() {
   dock.hidden = total === 0;
   const money = cartTotalMoney();
   $('dockSummary').textContent = total
-    ? `${total} unidad${total === 1 ? '' : 'es'} · ${brasilMode ? formatFob(money) : `${formatArs(money)} + IVA`}`
+    ? `${total} unidad${total === 1 ? '' : 'es'} · ${fobPricing ? formatFob(money) : `${formatArs(money)} + IVA`}`
     : 'Pedido vacío';
   const missing = minOrderMissing();
   if ($('dockHint')) {
@@ -978,14 +980,19 @@ async function init() {
   }
 
   if (brasilMode) {
-    if (!admin) {
+    if (!admin && !currentUser.brasilAccess) {
       window.location.href = '/';
       return;
     }
+    fobPricing = admin;
     document.title = 'Pedidos Brasil | Lupo';
     if ($('topbarMode')) $('topbarMode').textContent = 'Pedidos Brasil';
-    if ($('catalogBlurb')) $('catalogBlurb').textContent = 'Productos de los catálogos de Brasil. Precios en FOB USD para pedidos a Brasil.';
-    if ($('userList')) $('userList').textContent = 'Pedido Brasil · FOB USD';
+    if ($('catalogBlurb')) {
+      $('catalogBlurb').textContent = fobPricing
+        ? 'Productos de los catálogos de Brasil. Precios en FOB USD para pedidos a Brasil.'
+        : 'Productos de los catálogos de Brasil para pedir por encargo. Precios en pesos, sin IVA.';
+    }
+    if ($('userList')) $('userList').textContent = fobPricing ? 'Pedido Brasil · FOB USD' : 'Pedido Brasil';
     if ($('mayoristaLink')) $('mayoristaLink').hidden = false;
     if ($('logoHome')) $('logoHome').href = '/brasil';
     document.body.classList.add('brasil-mode');
@@ -1005,7 +1012,7 @@ async function init() {
     // El nombre de la lista de precios no se muestra a nadie.
     $('userList').textContent = discount > 0 ? `${discount}% off` : '';
     $('userList').hidden = !(discount > 0);
-    if (admin && $('brasilLink')) $('brasilLink').hidden = false;
+    if ((admin || currentUser.brasilAccess) && $('brasilLink')) $('brasilLink').hidden = false;
   }
 
   const catalog = brasilMode
@@ -1274,7 +1281,7 @@ function isCodeQuery(q) {
   return compact.length >= 4 && /^\d+$/.test(compact);
 }
 function productSortPrice(p) {
-  const v = brasilMode ? p.fobUsd : p.priceArs;
+  const v = fobPricing ? p.fobUsd : p.priceArs;
   return Number.isFinite(v) ? v : null;
 }
 /** Orden elegido en el selector. Los productos sin dato (sin stock o sin precio) van al final. */
@@ -1692,7 +1699,7 @@ function openModal(id) {
   $('modalPrice').classList.toggle('locked', isPublicMode());
   $('modalDesc').textContent = p.description || '';
   fillCartForm(p);
-  const priceRowLabel = brasilMode ? 'FOB USD' : 'Precio';
+  const priceRowLabel = fobPricing ? 'FOB USD' : 'Precio';
   $('modalMeta').innerHTML = `
     ${isPublicMode() ? '' : `<tr><td>${priceRowLabel}</td><td>${priceHtml(p)}</td></tr>`}
     <tr><td>Catálogo</td><td>${escapeHtml(catalogLabel(p.catalog))}</td></tr>
@@ -1941,7 +1948,7 @@ async function saveOrderBrasil() {
     });
     setBrasilDraftToken(data.token || '');
     const time = new Date(data.savedAt || Date.now()).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    showSavedMsg(`${data.updated ? 'Pedido actualizado' : 'Pedido guardado'} a las ${time}. Lo ves en Administración → Pedidos Brasil.`);
+    showSavedMsg(`${data.updated ? 'Pedido actualizado' : 'Pedido guardado'} a las ${time}.${isAdmin() ? ' Lo ves en Administración → Pedidos Brasil.' : ' Lo podés seguir armando y enviarlo cuando quieras.'}`);
   } catch (err) {
     showSavedMsg(err.message || 'No se pudo guardar el pedido.', false);
   } finally {
@@ -1963,7 +1970,7 @@ function renderCart() {
   const total = cartTotalQty();
   const money = cartTotalMoney();
   $('cartSummary').textContent = total
-    ? `${cart.length} línea${cart.length === 1 ? '' : 's'} · ${total} unidad${total === 1 ? '' : 'es'} · ${brasilMode ? formatFob(money) : `${formatArs(money)} + IVA`}`
+    ? `${cart.length} línea${cart.length === 1 ? '' : 's'} · ${total} unidad${total === 1 ? '' : 'es'} · ${fobPricing ? formatFob(money) : `${formatArs(money)} + IVA`}`
     : 'Sin artículos';
   const missing = minOrderMissing();
   renderCartTotals(money, missing);

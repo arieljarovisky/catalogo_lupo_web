@@ -689,6 +689,7 @@ function fillListSelects() {
   const options = lists.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${l.pricedCount} precios${l.fobActive ? ', desde FOB' : ''})</option>`).join('');
   $('listSelect').innerHTML = options;
   $('userList').innerHTML = lists.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)}</option>`).join('');
+  if ($('userBrasilList')) $('userBrasilList').innerHTML = brasilListOptions($('userBrasilList').value);
   if (currentListId) $('listSelect').value = currentListId;
   fillImportTarget();
   document.querySelectorAll('[data-user-list]').forEach(sel => {
@@ -806,6 +807,11 @@ function updateFobPreview() {
   $('fobPreview').textContent = `Ejemplo: un artículo de FOB USD 10 queda en ${formatArs(price)} (antes del descuento de cada cliente).`;
 }
 
+function brasilListOptions(selected) {
+  return '<option value="">Lista para Brasil…</option>' + lists.map(l =>
+    `<option value="${escapeHtml(l.id)}" ${l.id === selected ? 'selected' : ''}>${escapeHtml(l.name)}${l.fobActive ? ' (FOB)' : ''}</option>`).join('');
+}
+
 function renderUsers() {
   $('userRows').innerHTML = users.map(u => `
     <tr data-user="${escapeHtml(u.id)}">
@@ -826,6 +832,10 @@ function renderUsers() {
       <td>${u.role === 'admin'
         ? '<span class="muted" title="Los administradores siempre ven el stock">Siempre</span>'
         : `<input type="checkbox" data-show-stock ${u.showStock ? 'checked' : ''} aria-label="Puede ver stock">`}</td>
+      <td>${u.role === 'admin'
+        ? '<span class="muted" title="Los administradores siempre pueden pedir a Brasil">Siempre</span>'
+        : `<label class="brasil-access"><input type="checkbox" data-brasil-access ${u.brasilAccess ? 'checked' : ''} aria-label="Puede pedir a Brasil"> Sí</label>
+          <select data-brasil-list aria-label="Lista de precios para Brasil">${brasilListOptions(u.brasilPriceListId)}</select>`}</td>
       <td><input type="password" data-pass placeholder="Opcional"></td>
       <td>
         <button class="btn btn-ghost" data-save-user type="button">Guardar</button>
@@ -1972,7 +1982,9 @@ async function init() {
           role: $('userRole').value,
           priceListId: $('userList').value,
           discountPercent: $('userDiscount').value,
-          showStock: Boolean($('userShowStock')?.checked)
+          showStock: Boolean($('userShowStock')?.checked),
+          brasilAccess: Boolean($('userBrasilAccess')?.checked),
+          brasilPriceListId: $('userBrasilList')?.value || ''
         }
       });
       $('userForm').reset();
@@ -1995,6 +2007,11 @@ async function init() {
         };
         const showStock = row.querySelector('[data-show-stock]');
         if (showStock) body.showStock = showStock.checked;
+        const brasilAccess = row.querySelector('[data-brasil-access]');
+        if (brasilAccess) {
+          body.brasilAccess = brasilAccess.checked;
+          body.brasilPriceListId = row.querySelector('[data-brasil-list]').value;
+        }
         const pass = row.querySelector('[data-pass]').value;
         if (pass) body.password = pass;
         await api(`/api/admin/users/${id}`, { method: 'PATCH', body });
