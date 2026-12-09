@@ -674,7 +674,8 @@ function matchOrderColor(product, colorName) {
     return {
       code: hit.code,
       name: translateText(hit.name) || hit.name || hit.code,
-      image: hit.image || ''
+      image: hit.image || '',
+      hasCustomImage: Boolean(hit.hasCustomImage)
     };
   }
   return { code: raw.slice(0, 40), name: translateText(raw) || raw, image: '' };
@@ -741,7 +742,7 @@ function importOrderRows(rows, { notes, replace = true } = {}) {
       size,
       colorCode: color.code,
       colorName: color.name,
-      image: color.image || product?.image || '',
+      image: colorMainPhoto(color).replace(/\?v=\d+$/, '').replace(/^\//, '') || product?.image || '',
       priceArs: null,
       fobUsd: Number.isFinite(product?.fobUsd) ? product.fobUsd : null,
       qty: row.qty
@@ -1765,7 +1766,7 @@ function onAddToCart(e) {
     image: (() => {
       if (colorCode === SURTIDO_COLOR || !colorCode || colorCode === '-') return p.image || '';
       const color = (p.colors || []).find(c => String(c.code) === String(colorCode));
-      return color?.image || p.image || '';
+      return (color && colorMainPhoto(color).replace(/\?v=\d+$/, '').replace(/^\//, '')) || p.image || '';
     })(),
     priceArs: Number.isFinite(p.priceArs) ? p.priceArs : null,
     priceArsOriginal: Number.isFinite(p.priceArsOriginal) ? p.priceArsOriginal : null,
