@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=43">
+  <link rel="stylesheet" href="/styles.css?v=45">
 </head>
 <body>
   <div class="topbar" aria-label="Información">
@@ -252,6 +252,7 @@
       <div id="cartItems" class="cart-items"></div>
       <div id="cartSaved" class="cart-saved">
         <div class="cart-saved-actions">
+          <button id="saveOrderBrasilBtn" class="btn btn-black cart-save-order" type="button" hidden title="Guarda el pedido en Administración → Pedidos Brasil sin enviarlo ni vaciarlo">Guardar pedido</button>
           <button id="saveNewCartBtn" class="btn btn-ghost" type="button">Guardar y empezar otro</button>
           <button id="toggleSavedBtn" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="savedList">Guardados (<span id="savedCount">0</span>)</button>
         </div>
@@ -294,6 +295,6 @@
 
   <script src="/js/common.js?v=9"></script>
   <script src="/js/cart-sync.js?v=1"></script>
-  <script src="/app.js?v=50"></script>
+  <script src="/app.js?v=51"></script>
 </body>
 </html>
