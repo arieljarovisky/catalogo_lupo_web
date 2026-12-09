@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=43">
+  <link rel="stylesheet" href="/styles.css?v=44">
 </head>
 <body>
   <div class="topbar">
@@ -44,6 +44,7 @@
       <button type="button" data-tab="users">Usuarios</button>
       <button type="button" data-tab="activity">Actividad</button>
       <button type="button" data-tab="settings">WhatsApp</button>
+      <button type="button" data-tab="orders-brasil">Pedidos Brasil</button>
       <a class="admin-tab-link" href="/brasil">Armar pedido Brasil</a>
     </div>
 
@@ -347,6 +348,34 @@
       <button id="activityMore" class="btn btn-ghost" type="button" hidden>Ver más</button>
     </section>
 
+    <section id="panel-orders-brasil" class="panel">
+      <p class="admin-scope-blurb">Todos los pedidos Brasil (FOB) que enviaron los administradores: quién lo hizo, cuándo y por cuánto. Tocá un pedido para ver sus líneas o bajá el Excel.</p>
+      <div class="toolbar">
+        <input id="ordersBrasilSearch" placeholder="Buscar código, producto o notas">
+        <select id="ordersBrasilUser">
+          <option value="">Todos los administradores</option>
+        </select>
+        <button id="ordersBrasilRefresh" class="btn btn-ghost" type="button">Actualizar</button>
+        <span class="muted" id="ordersBrasilStats"></span>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table orders-brasil-table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Hecho por</th>
+              <th class="num">Líneas</th>
+              <th class="num">Unidades</th>
+              <th class="num">Total FOB</th>
+              <th>Notas</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="ordersBrasilRows"></tbody>
+        </table>
+      </div>
+    </section>
+
     <section id="panel-settings" class="panel">
       <form id="settingsForm" class="list-form" style="grid-template-columns: 1fr auto;">
         <div class="field">
@@ -569,6 +598,6 @@
   </div>
 
   <script src="/js/common.js?v=9"></script>
-  <script src="/js/admin.js?v=29"></script>
+  <script src="/js/admin.js?v=30"></script>
 </body>
 </html>

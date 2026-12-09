@@ -26,13 +26,14 @@ const {
   deletePgFile
 } = require('./lib/db-postgres');
 const { buildXlsx } = require('./lib/xlsx');
-const { readPriceEntries, matchPriceEntries } = require('./lib/price-import');
+const { readPriceEntries, matchPriceEntries, readXlsxRows } = require('./lib/price-import');
 const { buildCatalogPdf, PRODUCTS_PER_PAGE, FIRST_PRODUCT_PAGE } = require('./lib/catalog-pdf');
 const { translateProduct, translateColorName } = require('./lib/traducciones');
 const seo = require('./lib/seo');
 const activity = require('./lib/activity');
 const favorites = require('./lib/favorites');
 const carts = require('./lib/carts');
+const brasilOrders = require('./lib/brasil-orders');
 const {
   USE_LUPOHUB,
   getLupohubItems,
@@ -61,6 +62,10 @@ favorites.configure({
 carts.configure({
   getPool: USE_PG ? getPgPool : null,
   filePath: IS_VERCEL ? path.join('/tmp', 'carts.json') : path.join(ROOT, 'carts.json')
+});
+brasilOrders.configure({
+  getPool: USE_PG ? getPgPool : null,
+  filePath: IS_VERCEL ? path.join('/tmp', 'brasil-orders.json') : path.join(ROOT, 'brasil-orders.json')
 });
 /** Registra actividad solo de clientes (lo que hace el admin no se guarda). */
 function track(req, user, type, detail = {}) {
@@ -2557,6 +2562,12 @@ app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
     currency: 'USD'
   });
   await persistOrder(token, filename, xlsx);
+  // Historial de pedidos Brasil (/admin → Pedidos Brasil). Si falla, el pedido igual sale.
+  try {
+    await brasilOrders.record({ token, user: req.user, items, notes, filename });
+  } catch (err) {
+    console.error('No se pudo guardar el pedido Brasil en el historial:', err.message);
+  }
   const excelUrl = `${publicBaseUrl(req)}/pedido/${token}`;
   const qtyTotal = items.reduce((sum, item) => sum + item.qty, 0);
   const moneyTotal = items.reduce((sum, item) => sum + (Number.isFinite(item.fobUsd) ? item.fobUsd * item.qty : 0), 0);
@@ -2585,6 +2596,137 @@ app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('POST /api/admin/orders-brasil', err);
     res.status(500).json({ error: err.message || 'No se pudo guardar el pedido.' });
+  }
+});
+
+/**
+ * Pedidos Brasil enviados antes de que existiera el historial: solo quedó su Excel. La primera vez
+ * que se abre la lista se leen esos Excel (cliente, usuario, notas y líneas) y se suman al historial.
+ */
+function parseLegacyBrasilOrderExcel(buffer) {
+  const rows = readXlsxRows(buffer);
+  const info = {};
+  let headerAt = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const [key, value] = rows[i];
+    if (String(key).trim().toLowerCase() === 'codigo') { headerAt = i; break; }
+    if (key) info[String(key).trim()] = String(value ?? '').trim();
+  }
+  if (headerAt < 0 || !/brasil/i.test(info.Tipo || '')) return null;
+  const num = v => {
+    const n = Number(String(v ?? '').replace(',', '.'));
+    return String(v ?? '').trim() !== '' && Number.isFinite(n) ? n : null;
+  };
+  const items = [];
+  for (const row of rows.slice(headerAt + 1)) {
+    const code = String(row[0] || '').trim();
+    const qty = num(row[4]);
+    if (!code || !qty) continue;
+    items.push({
+      code,
+      name: String(row[1] || '').trim(),
+      size: String(row[2] || '').trim(),
+      colorCode: '',
+      colorName: String(row[3] || '').trim(),
+      qty,
+      fobUsd: num(row[5])
+    });
+  }
+  return { clientName: info.Cliente || '', username: info.Usuario || '', notes: info.Notas || '', items };
+}
+
+async function legacyBrasilOrderFiles() {
+  if (USE_PG) {
+    const { rows } = await getPgPool().query(
+      "SELECT name, filename, created_at FROM files WHERE kind = 'order' AND filename LIKE 'pedido-brasil-%' ORDER BY created_at"
+    );
+    return rows.map(r => ({
+      token: String(r.name).replace(/^order-/, ''),
+      filename: r.filename,
+      createdAt: r.created_at,
+      read: async () => (await readPgFile(r.name))?.data
+    }));
+  }
+  if (!fs.existsSync(ORDERS_DIR)) return [];
+  const out = [];
+  for (const file of fs.readdirSync(ORDERS_DIR)) {
+    if (!file.endsWith('.meta.json')) continue;
+    const token = file.slice(0, -'.meta.json'.length);
+    let meta = null;
+    try { meta = JSON.parse(fs.readFileSync(path.join(ORDERS_DIR, file), 'utf8')); } catch {}
+    const xlsxPath = path.join(ORDERS_DIR, `${token}.xlsx`);
+    if (!/^pedido-brasil-/.test(meta?.filename || '') || !fs.existsSync(xlsxPath)) continue;
+    out.push({
+      token,
+      filename: meta.filename,
+      createdAt: fs.statSync(xlsxPath).mtime,
+      read: async () => fs.readFileSync(xlsxPath)
+    });
+  }
+  return out;
+}
+
+let legacyBrasilImport = null;
+function importLegacyBrasilOrders() {
+  if (!legacyBrasilImport) {
+    legacyBrasilImport = (async () => {
+      const known = await brasilOrders.tokens();
+      let imported = 0;
+      for (const file of await legacyBrasilOrderFiles()) {
+        if (known.has(file.token)) continue;
+        try {
+          const buffer = await file.read();
+          const parsed = buffer && parseLegacyBrasilOrderExcel(buffer);
+          if (!parsed) continue;
+          const uname = parsed.username.toLowerCase();
+          const user = uname ? db.users.find(u => String(u.username).toLowerCase() === uname) : null;
+          await brasilOrders.record({
+            token: file.token,
+            user: user
+              ? { id: user.id, username: user.username, name: user.name }
+              : { id: '', username: parsed.username, name: parsed.clientName },
+            items: parsed.items,
+            notes: parsed.notes,
+            filename: file.filename,
+            createdAt: file.createdAt,
+            imported: true
+          });
+          imported++;
+        } catch (err) {
+          console.warn(`No se pudo importar el pedido Brasil ${file.token.slice(0, 6)}:`, err.message);
+        }
+      }
+      if (imported) console.log(`Historial de pedidos Brasil: ${imported} pedidos viejos importados.`);
+    })().catch(err => {
+      legacyBrasilImport = null;
+      throw err;
+    });
+  }
+  return legacyBrasilImport;
+}
+
+// Pedidos Brasil de todos los administradores (para /admin → Pedidos Brasil).
+app.get('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
+  try {
+    try { await importLegacyBrasilOrders(); } catch (err) { console.warn('Importar pedidos Brasil viejos:', err.message); }
+    const orders = await brasilOrders.list({ limit: req.query.limit });
+    res.set('Cache-Control', 'no-store');
+    res.json({ orders });
+  } catch (err) {
+    console.error('GET /api/admin/orders-brasil', err);
+    res.status(500).json({ error: 'No se pudieron cargar los pedidos.' });
+  }
+});
+
+app.get('/api/admin/orders-brasil/:token', requireAdmin, async (req, res) => {
+  try {
+    const order = await brasilOrders.get(String(req.params.token || '').replace(/[^a-f0-9]/gi, ''));
+    if (!order) return res.status(404).json({ error: 'No se encontró ese pedido.' });
+    res.set('Cache-Control', 'no-store');
+    res.json({ order });
+  } catch (err) {
+    console.error('GET /api/admin/orders-brasil/:token', err);
+    res.status(500).json({ error: 'No se pudo cargar el pedido.' });
   }
 });
 
