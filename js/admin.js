@@ -9,6 +9,9 @@ let lists = [];
 let currentListId = '';
 let currentPrices = {};
 let dirtyPrices = {};
+let computedPrices = {};
+let fromBaseList = new Set();
+let currentListInfo = null;
 let users = [];
 let editingId = '';
 let productScope = 'local';
@@ -683,7 +686,7 @@ async function applyArgentinaCatalog(ids, catalog) {
 }
 
 function fillListSelects() {
-  const options = lists.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${l.pricedCount} precios)</option>`).join('');
+  const options = lists.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${l.pricedCount} precios${l.fobActive ? ', desde FOB' : ''})</option>`).join('');
   $('listSelect').innerHTML = options;
   $('userList').innerHTML = lists.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)}</option>`).join('');
   if (currentListId) $('listSelect').value = currentListId;
@@ -718,11 +721,13 @@ function renderPrices() {
   $('priceRows').innerHTML = rows.map(p => {
     const value = priceValue(p.id);
     const display = Number.isFinite(value) ? String(value) : '';
+    const computed = computedPrices[p.id];
+    const placeholder = Number.isFinite(computed) ? `${formatArs(computed)} (${fromBaseList.has(p.id) ? 'base' : 'FOB'})` : 'Consultar';
     return `<tr>
       <td><b>${escapeHtml(p.code)}</b></td>
       <td>${escapeHtml(translateText(p.name))}</td>
       <td>${escapeHtml(formatFob(p.fobUsd))}</td>
-      <td><input type="text" inputmode="decimal" data-price="${escapeHtml(p.id)}" value="${escapeHtml(display)}" placeholder="Consultar"></td>
+      <td><input type="text" inputmode="decimal" data-price="${escapeHtml(p.id)}" value="${escapeHtml(display)}" placeholder="${escapeHtml(placeholder)}"></td>
     </tr>`;
   }).join('');
 }
@@ -731,10 +736,74 @@ async function loadList(id) {
   currentListId = id;
   dirtyPrices = {};
   const data = await api(`/api/admin/lists/${id}`);
-  currentPrices = data.list.prices || {};
-  $('listRename').value = data.list.name;
-  $('listSelect').value = id;
+  applyListData(data.list);
+}
+
+function applyListData(list) {
+  currentPrices = list.prices || {};
+  computedPrices = list.computedPrices || {};
+  fromBaseList = new Set(list.fromBaseList || []);
+  currentListInfo = list;
+  $('listRename').value = list.name;
+  $('listSelect').value = list.id;
+  fillFobForm(list);
   renderPrices();
+}
+
+/** Formulario "Precios desde el FOB" de la lista elegida. */
+function fillFobForm(list) {
+  const fob = list.fob;
+  $('fobEnabled').checked = Boolean(fob);
+  $('fobRate').value = fob?.exchangeRate ? String(fob.exchangeRate).replace('.', ',') : '';
+  $('fobCoef').value = String(fob?.coefficient ?? 2).replace('.', ',');
+  const rounding = String(fob?.rounding ?? 100);
+  if (![...$('fobRounding').options].some(o => o.value === rounding)) {
+    $('fobRounding').insertAdjacentHTML('beforeend', `<option value="${escapeHtml(rounding)}">A $${escapeHtml(rounding)}</option>`);
+  }
+  $('fobRounding').value = rounding;
+  $('fobBaseList').innerHTML = '<option value="">Ninguna (todo desde el FOB)</option>' + lists
+    .filter(l => l.id !== list.id)
+    .map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)}</option>`).join('');
+  $('fobBaseList').value = fob?.baseListId || '';
+  $('fobIncludeBrasil').checked = fob ? fob.includeBrasil !== false : true;
+  $('fobBadge').textContent = list.fobActive ? `· activo (${list.pricedCount} artículos con precio)` : '';
+  if (list.fobActive) $('fobBox').open = true;
+  updateFobPreview();
+}
+
+/** Como parseArs, pero "1.450" (miles con punto) se lee como 1450. */
+function parseFobNumber(raw) {
+  const text = String(raw ?? '').trim().replace(/\$/g, '').replace(/\s/g, '');
+  return parseArs(/^\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
+}
+
+function fobFormValues() {
+  return {
+    enabled: $('fobEnabled').checked,
+    exchangeRate: parseFobNumber($('fobRate').value),
+    coefficient: parseFobNumber($('fobCoef').value),
+    rounding: Number($('fobRounding').value) || 0,
+    baseListId: $('fobBaseList').value,
+    includeBrasil: $('fobIncludeBrasil').checked
+  };
+}
+
+function updateFobPreview() {
+  const v = fobFormValues();
+  const disabled = !v.enabled;
+  ['fobRate', 'fobCoef', 'fobRounding', 'fobBaseList', 'fobIncludeBrasil'].forEach(id => { $(id).disabled = disabled; });
+  if (disabled) {
+    $('fobPreview').textContent = 'Desactivado: la lista usa solo los precios cargados.';
+    return;
+  }
+  if (!Number.isFinite(v.exchangeRate) || v.exchangeRate <= 0) {
+    $('fobPreview').textContent = 'Poné la cotización para ver un ejemplo.';
+    return;
+  }
+  const coef = Number.isFinite(v.coefficient) && v.coefficient > 0 ? v.coefficient : 1;
+  let price = 10 * v.exchangeRate * coef;
+  if (v.rounding > 0) price = Math.max(v.rounding, Math.round(price / v.rounding) * v.rounding);
+  $('fobPreview').textContent = `Ejemplo: un artículo de FOB USD 10 queda en ${formatArs(price)} (antes del descuento de cada cliente).`;
 }
 
 function renderUsers() {
@@ -1841,6 +1910,26 @@ async function init() {
       showFlash('Lista eliminada.');
     } catch (err) { showFlash(err.message, true); }
   });
+  ['fobEnabled', 'fobRate', 'fobCoef', 'fobRounding', 'fobBaseList', 'fobIncludeBrasil'].forEach(id => {
+    $(id).addEventListener('input', updateFobPreview);
+    $(id).addEventListener('change', updateFobPreview);
+  });
+  $('fobSaveBtn').addEventListener('click', async () => {
+    const btn = $('fobSaveBtn');
+    btn.disabled = true;
+    try {
+      const data = await api(`/api/admin/lists/${currentListId}/fob`, { method: 'PUT', body: fobFormValues() });
+      await refreshLists();
+      applyListData(data.list);
+      showFlash(data.list.fobActive
+        ? `Cálculo FOB guardado: ${data.list.pricedCount} artículos con precio.`
+        : 'Cálculo FOB desactivado.');
+    } catch (err) {
+      showFlash(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   $('priceSearch').addEventListener('input', renderPrices);
   $('priceRows').addEventListener('input', e => {
     const input = e.target.closest('[data-price]');
@@ -1866,7 +1955,7 @@ async function init() {
       }
       dirtyPrices = {};
       await refreshLists();
-      renderPrices();
+      await loadList(currentListId);
       showFlash('Precios guardados.');
     } catch (err) { showFlash(err.message, true); }
   });

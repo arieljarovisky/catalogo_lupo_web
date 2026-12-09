@@ -330,6 +330,7 @@ function normalizeDb(parsed) {
   if (typeof data.settings.whatsappNumber !== 'string') data.settings.whatsappNumber = '';
   data.customLabels = normalizeCustomLabels(data.customLabels);
   data.customCatalogs = Array.isArray(data.customCatalogs) ? data.customCatalogs : [];
+  data.fobLists = data.fobLists && typeof data.fobLists === 'object' && !Array.isArray(data.fobLists) ? data.fobLists : {};
   if (!data.sessionSecret) data.sessionSecret = crypto.randomBytes(24).toString('hex');
   const validIds = new Set(PRODUCTS.map(p => p.id));
   data.publishedIds = data.publishedIds.filter(id => validIds.has(id));
@@ -579,6 +580,60 @@ function getSessionUser(req) {
 
 function getListById(id) {
   return db.priceLists.find(l => l.id === id) || null;
+}
+
+/**
+ * Listas "basadas en FOB": precio ARS = FOB USD × cotización × coeficiente, redondeado.
+ * La configuración se guarda aparte (db.fobLists, por id de lista). Los precios cargados a mano
+ * en la lista siempre ganan; si hay lista base, sus precios van antes que el cálculo por FOB.
+ */
+function normalizeFobConfig(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  // "1.450" en una cotización es mil cuatrocientos cincuenta, no uno coma cuarenta y cinco.
+  const num = v => {
+    const text = String(v ?? '').trim().replace(/\$/g, '').replace(/\s/g, '');
+    const n = typeof v === 'number' ? v : parseArs(/^\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : text);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const exchangeRate = num(raw.exchangeRate);
+  const coefficient = num(raw.coefficient);
+  const rounding = num(raw.rounding);
+  return {
+    enabled: raw.enabled !== false,
+    exchangeRate,
+    coefficient: coefficient || 1,
+    rounding: rounding || 0,
+    baseListId: typeof raw.baseListId === 'string' ? raw.baseListId : '',
+    includeBrasil: raw.includeBrasil !== false
+  };
+}
+
+function fobConfigOf(list) {
+  if (!list) return null;
+  const config = normalizeFobConfig(db.fobLists?.[list.id]);
+  return config && config.enabled && config.exchangeRate ? config : null;
+}
+
+function fobPrice(fobUsd, config) {
+  if (!config || !Number.isFinite(fobUsd) || fobUsd <= 0) return null;
+  const raw = fobUsd * config.exchangeRate * config.coefficient;
+  if (config.rounding > 0) return Math.max(config.rounding, Math.round(raw / config.rounding) * config.rounding);
+  return Math.round(raw * 100) / 100;
+}
+
+/** Precio de lista (sin descuento) de cada producto: manual → lista base → FOB. */
+function listPriceGetter(list) {
+  const prices = list && list.prices ? list.prices : {};
+  const config = fobConfigOf(list);
+  const base = config && config.baseListId && config.baseListId !== list.id ? getListById(config.baseListId) : null;
+  const basePrices = base && base.prices ? base.prices : {};
+  return p => {
+    if (!p) return null;
+    if (Number.isFinite(prices[p.id])) return prices[p.id];
+    if (!config) return null;
+    if (Number.isFinite(basePrices[p.id])) return basePrices[p.id];
+    return fobPrice(p.fobUsd, config);
+  };
 }
 
 function parseArs(raw) {
@@ -2124,7 +2179,12 @@ app.delete('/api/admin/labels/:id', requireAdmin, async (req, res) => {
 /** Precio del cliente para un producto, calculado en el servidor (lista + descuento). */
 function userPriceResolver(user) {
   const list = user ? getListById(user.priceListId) : null;
-  const prices = list && list.prices ? list.prices : {};
+  const priceOf = listPriceGetter(list);
+  const prices = {};
+  for (const p of PRODUCTS) {
+    const price = priceOf(p);
+    if (Number.isFinite(price)) prices[p.id] = price;
+  }
   const discountPercent = user ? parseDiscountPercent(user.discountPercent) : 0;
   const byCode = new Map();
   for (const p of PRODUCTS) {
@@ -2353,12 +2413,13 @@ app.get('/api/catalog', async (req, res) => {
   const published = new Set(db.publishedIds);
   // Sin usuario no se manda ningún precio: ni lista ni descuento.
   const list = user ? getListById(user.priceListId) : null;
-  const prices = list && list.prices ? list.prices : {};
+  const priceOf = listPriceGetter(list);
+  const fobConfig = fobConfigOf(list);
   const discountPercent = user ? parseDiscountPercent(user.discountPercent) : 0;
   const userSeesStock = canSeeStock(user);
   const lupohubIndex = userSeesStock ? await loadLupohubIndex() : null;
   const toItem = p => {
-    const listPrice = Number.isFinite(prices[p.id]) ? prices[p.id] : null;
+    const listPrice = priceOf(p);
     const priced = applyDiscount(listPrice, discountPercent);
     return catalogProduct(p, priced.priceArs, {
       priceArsOriginal: priced.priceArsOriginal,
@@ -2370,6 +2431,21 @@ app.get('/api/catalog', async (req, res) => {
   const items = PRODUCTS
     .filter(p => isArgentinaProduct(p) && published.has(p.id))
     .map(toItem);
+  // Lista basada en FOB con "todos los artículos": se suman los de Brasil que no están en el
+  // surtido argentino (con su catálogo de Brasil como pestaña), si tienen precio y no repiten código.
+  if (fobConfig && fobConfig.includeBrasil) {
+    const shownIds = new Set(items.map(item => item.id));
+    const shownCodes = new Set(items.map(item => String(item.code || '').trim().toUpperCase()).filter(Boolean));
+    for (const p of PRODUCTS) {
+      if (shownIds.has(p.id) || isArgentinaProduct(p) || isDiscontinued(p)) continue;
+      const code = String(p.code || '').trim().toUpperCase();
+      if (code && shownCodes.has(code)) continue;
+      if (!Number.isFinite(priceOf(p))) continue;
+      items.push(toItem(p));
+      shownIds.add(p.id);
+      if (code) shownCodes.add(code);
+    }
+  }
   const summaries = catalogSummaries(items);
   // Catálogos propios (armados en /admin → Catálogos PDF): cada uno es una pestaña más.
   // Un producto puede estar en varios; se marca con customCatalogs y su posición en cada uno.
@@ -3020,7 +3096,7 @@ app.get('/api/admin/custom-catalogs/:id/pdf', requireAdmin, async (req, res) => 
   const list = catalog.priceListId ? getListById(catalog.priceListId) : null;
   await sendCustomCatalogPdf(req, res, catalog, {
     showPrices: Boolean(list),
-    priceFor: p => list?.prices?.[p.id] ?? null,
+    priceFor: (getter => p => getter(p))(listPriceGetter(list)),
     priceNote: list ? `${IVA_NOTE} Pedido mínimo ${formatArsServer(MIN_ORDER_ARS)} + IVA. Precios sujetos a cambios sin previo aviso.` : ''
   });
 });
@@ -3036,10 +3112,7 @@ app.get('/api/catalogs/:id/pdf', async (req, res) => {
   await track(req, user, 'pdf', { catalog: catalog.name || catalog.title || catalog.id });
   await sendCustomCatalogPdf(req, res, catalog, {
     showPrices: Boolean(list),
-    priceFor: p => {
-      const listPrice = Number.isFinite(list?.prices?.[p.id]) ? list.prices[p.id] : null;
-      return applyDiscount(listPrice, discountPercent).priceArs;
-    },
+    priceFor: (getter => p => applyDiscount(getter(p), discountPercent).priceArs)(listPriceGetter(list)),
     priceNote: list ? `${IVA_NOTE} Pedido mínimo ${formatArsServer(MIN_ORDER_ARS)} + IVA. Precios sujetos a cambios sin previo aviso.` : ''
   });
 });
@@ -3403,24 +3476,82 @@ app.delete('/api/admin/products/:id/colors/:code/image', requireAdmin, async (re
   }
 });
 
+function adminListSummary(list) {
+  const fob = normalizeFobConfig(db.fobLists?.[list.id]);
+  const active = fobConfigOf(list);
+  const priceOf = listPriceGetter(list);
+  return {
+    id: list.id,
+    name: list.name,
+    pricedCount: active
+      ? PRODUCTS.filter(p => Number.isFinite(priceOf(p))).length
+      : Object.values(list.prices || {}).filter(v => Number.isFinite(v)).length,
+    manualCount: Object.values(list.prices || {}).filter(v => Number.isFinite(v)).length,
+    fob: fob && fob.enabled ? fob : null,
+    fobActive: Boolean(active)
+  };
+}
+
 app.get('/api/admin/lists', requireAdmin, (req, res) => {
-  res.json({
-    lists: db.priceLists.map(list => ({
-      id: list.id,
-      name: list.name,
-      pricedCount: Object.values(list.prices || {}).filter(v => Number.isFinite(v)).length
-    }))
-  });
+  res.json({ lists: db.priceLists.map(adminListSummary) });
 });
+
+/** Precios calculados (lista base o FOB) de los productos que no tienen precio cargado a mano. */
+function computedListPrices(list) {
+  const config = fobConfigOf(list);
+  if (!config) return {};
+  const priceOf = listPriceGetter(list);
+  const out = {};
+  for (const p of PRODUCTS) {
+    if (Number.isFinite(list.prices?.[p.id])) continue;
+    const price = priceOf(p);
+    if (Number.isFinite(price)) out[p.id] = price;
+  }
+  return out;
+}
+
+/** Ids de los precios calculados que salen de la lista base (el resto sale del FOB). */
+function baseListPriceIds(list) {
+  const config = fobConfigOf(list);
+  const base = config && config.baseListId ? getListById(config.baseListId) : null;
+  if (!base) return [];
+  return Object.keys(base.prices || {}).filter(id => Number.isFinite(base.prices[id]) && !Number.isFinite(list.prices?.[id]));
+}
 
 app.get('/api/admin/lists/:id', requireAdmin, (req, res) => {
   const list = getListById(req.params.id);
   if (!list) return res.status(404).json({ error: 'Lista no encontrada' });
   res.json({
     list: {
-      id: list.id,
-      name: list.name,
-      prices: list.prices || {}
+      ...adminListSummary(list),
+      prices: list.prices || {},
+      computedPrices: computedListPrices(list),
+      fromBaseList: baseListPriceIds(list)
+    }
+  });
+});
+
+// Configura (o desactiva) el cálculo por FOB de una lista.
+app.put('/api/admin/lists/:id/fob', requireAdmin, async (req, res) => {
+  const list = getListById(req.params.id);
+  if (!list) return res.status(404).json({ error: 'Lista no encontrada' });
+  const body = req.body || {};
+  if (!db.fobLists || typeof db.fobLists !== 'object') db.fobLists = {};
+  if (body.enabled === false) {
+    delete db.fobLists[list.id];
+  } else {
+    const config = normalizeFobConfig(body);
+    if (!config.exchangeRate) return res.status(400).json({ error: 'Poné la cotización del dólar (ARS por USD).' });
+    if (config.baseListId && (config.baseListId === list.id || !getListById(config.baseListId))) config.baseListId = '';
+    db.fobLists[list.id] = config;
+  }
+  await saveDb(db, { kv: ['fobLists'] });
+  res.json({
+    list: {
+      ...adminListSummary(list),
+      prices: list.prices || {},
+      computedPrices: computedListPrices(list),
+      fromBaseList: baseListPriceIds(list)
     }
   });
 });
@@ -3456,7 +3587,16 @@ app.delete('/api/admin/lists/:id', requireAdmin, async (req, res) => {
   });
   if (USE_PG) await reassignPgUsersList(req.params.id, fallback.id);
   db.priceLists.splice(index, 1);
-  await saveDb(db, { deleteLists: [req.params.id], lists: true });
+  const fobLists = db.fobLists || {};
+  let fobChanged = Boolean(fobLists[req.params.id]);
+  delete fobLists[req.params.id];
+  for (const config of Object.values(fobLists)) {
+    if (config && config.baseListId === req.params.id) {
+      config.baseListId = '';
+      fobChanged = true;
+    }
+  }
+  await saveDb(db, { deleteLists: [req.params.id], lists: true, ...(fobChanged ? { kv: ['fobLists'] } : {}) });
   res.json({ ok: true });
 });
 

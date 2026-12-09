@@ -240,6 +240,40 @@
         <button id="savePricesBtn" class="btn btn-red" type="button">Guardar precios</button>
         <span class="muted" id="listStats"></span>
       </div>
+      <details id="fobBox" class="import-box fob-box">
+        <summary>Precios desde el FOB para esta lista <span id="fobBadge" class="muted"></span></summary>
+        <p class="muted">Calcula el precio en pesos de cada artículo con FOB: <b>FOB USD × cotización × coeficiente</b>, redondeado. Los precios cargados a mano en la tabla siempre ganan. Los clientes con esta lista ven todos los artículos con precio, en vez de "Consultar".</p>
+        <label class="import-check"><input id="fobEnabled" type="checkbox"> Calcular esta lista desde el FOB</label>
+        <div class="import-grid">
+          <div class="field">
+            <label for="fobRate">Cotización (ARS por 1 USD)</label>
+            <input id="fobRate" type="text" inputmode="decimal" placeholder="Ej: 1500">
+          </div>
+          <div class="field">
+            <label for="fobCoef">Coeficiente</label>
+            <input id="fobCoef" type="text" inputmode="decimal" placeholder="Ej: 2,2" value="2">
+          </div>
+          <div class="field">
+            <label for="fobRounding">Redondeo</label>
+            <select id="fobRounding">
+              <option value="0">Sin redondeo</option>
+              <option value="10">A $10</option>
+              <option value="100" selected>A $100</option>
+              <option value="500">A $500</option>
+              <option value="1000">A $1.000</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fobBaseList">Usar primero los precios de</label>
+            <select id="fobBaseList"></select>
+          </div>
+        </div>
+        <label class="import-check"><input id="fobIncludeBrasil" type="checkbox" checked> Mostrar también los artículos de Brasil que no están en el catálogo de Argentina</label>
+        <p class="muted" id="fobPreview"></p>
+        <div class="import-actions">
+          <button id="fobSaveBtn" class="btn btn-red" type="button">Guardar cálculo FOB</button>
+        </div>
+      </details>
       <div class="admin-table-wrap">
         <table class="admin-table">
           <thead>
