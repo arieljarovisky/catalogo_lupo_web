@@ -1718,7 +1718,11 @@ async function init() {
     setVisibility(filteredProducts().map(p => p.id), true).catch(err => showFlash(err.message, true));
   });
   $('hideFiltered').addEventListener('click', () => {
-    setVisibility(filteredProducts().map(p => p.id), false).catch(err => showFlash(err.message, true));
+    // Ocultar es para todos los clientes a la vez: pedir confirmación con la cantidad.
+    const ids = filteredProducts().filter(p => p.published && !onlyInOwnCatalog(p)).map(p => p.id);
+    if (!ids.length) return showFlash('No hay productos visibles en esta vista.', true);
+    if (!confirm(`¿Ocultar ${ids.length} producto${ids.length === 1 ? '' : 's'} a todos tus clientes? Dejan de verse en el catálogo hasta que los vuelvas a publicar.`)) return;
+    setVisibility(ids, false).catch(err => showFlash(err.message, true));
   });
   $('selectBrasilProducts')?.addEventListener('change', () => {
     const checked = $('selectBrasilProducts').checked;
