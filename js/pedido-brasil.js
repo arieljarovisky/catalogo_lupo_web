@@ -253,10 +253,15 @@
     if (!cart.length) return;
     $('sendBtn').disabled = true;
     try {
+      // Si el pedido se guardó antes con "Guardar pedido", se envía ese mismo.
+      const draftKey = `lupo-brasil-draft-v1-${currentUser?.username || 'anon'}`;
+      let draftToken = '';
+      try { draftToken = localStorage.getItem(draftKey) || ''; } catch {}
       const data = await api('/api/admin/orders-brasil', {
         method: 'POST',
-        body: { items: cart, notes: cartNotes }
+        body: { items: cart, notes: cartNotes, draftToken }
       });
+      try { localStorage.removeItem(draftKey); } catch {}
       if (data.whatsappUrl) {
         window.open(data.whatsappUrl, '_blank', 'noopener');
         return;

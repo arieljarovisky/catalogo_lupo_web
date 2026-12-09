@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=44">
+  <link rel="stylesheet" href="/styles.css?v=45">
 </head>
 <body>
   <div class="topbar">
@@ -349,11 +349,16 @@
     </section>
 
     <section id="panel-orders-brasil" class="panel">
-      <p class="admin-scope-blurb">Todos los pedidos Brasil (FOB) que enviaron los administradores: quién lo hizo, cuándo y por cuánto. Tocá un pedido para ver sus líneas o bajá el Excel.</p>
+      <p class="admin-scope-blurb">Todos los pedidos Brasil (FOB) de los administradores, enviados o guardados con “Guardar pedido”: quién lo hizo, cuándo y por cuánto. Tocá un pedido para ver sus líneas o bajá el Excel.</p>
       <div class="toolbar">
         <input id="ordersBrasilSearch" placeholder="Buscar código, producto o notas">
         <select id="ordersBrasilUser">
           <option value="">Todos los administradores</option>
+        </select>
+        <select id="ordersBrasilStatus">
+          <option value="">Enviados y guardados</option>
+          <option value="enviado">Solo enviados</option>
+          <option value="guardado">Solo guardados</option>
         </select>
         <button id="ordersBrasilRefresh" class="btn btn-ghost" type="button">Actualizar</button>
         <span class="muted" id="ordersBrasilStats"></span>
@@ -363,6 +368,7 @@
           <thead>
             <tr>
               <th>Fecha</th>
+              <th>Estado</th>
               <th>Hecho por</th>
               <th class="num">Líneas</th>
               <th class="num">Unidades</th>
@@ -598,6 +604,6 @@
   </div>
 
   <script src="/js/common.js?v=9"></script>
-  <script src="/js/admin.js?v=30"></script>
+  <script src="/js/admin.js?v=31"></script>
 </body>
 </html>

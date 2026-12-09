@@ -2545,6 +2545,45 @@ app.get('/api/v1/brasil/products', requireApiKey, async (req, res) => {
   });
 });
 
+/** Token de un pedido Brasil guardado (sin enviar) que se puede volver a guardar o enviar. */
+async function reusableDraftToken(raw) {
+  const token = String(raw || '').replace(/[^a-f0-9]/gi, '').slice(0, 64);
+  if (token.length < 16) return '';
+  try {
+    return (await brasilOrders.statusOf(token)) === 'guardado' ? token : '';
+  } catch {
+    return '';
+  }
+}
+
+// "Guardar pedido": queda en /admin → Pedidos Brasil como guardado, sin enviarlo ni vaciar el pedido.
+// Volver a guardar el mismo pedido actualiza ese registro (el navegador manda el token que recibió).
+app.post('/api/admin/orders-brasil/save', requireAdmin, async (req, res) => {
+  try {
+    const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
+    const notes = String(req.body?.notes || '').trim().slice(0, 800);
+    const items = parseBrasilOrderItems(incoming);
+    const validationError = validateOrderInput(incoming, items);
+    if (validationError) return res.status(400).json({ error: validationError });
+    const previous = await reusableDraftToken(req.body?.draftToken);
+    const token = previous || crypto.randomBytes(16).toString('hex');
+    const filename = `pedido-brasil-${new Date().toISOString().slice(0, 10)}-${token.slice(0, 6)}.xlsx`;
+    const xlsx = buildOrderExcelXlsx({
+      clientName: req.user.name || req.user.username,
+      username: req.user.username,
+      items,
+      notes,
+      currency: 'USD'
+    });
+    await persistOrder(token, filename, xlsx);
+    await brasilOrders.record({ token, user: req.user, items, notes, filename, status: 'guardado' });
+    res.json({ token, updated: Boolean(previous), savedAt: new Date().toISOString() });
+  } catch (err) {
+    console.error('POST /api/admin/orders-brasil/save', err);
+    res.status(500).json({ error: err.message || 'No se pudo guardar el pedido.' });
+  }
+});
+
 app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
   try {
   const incoming = Array.isArray(req.body?.items) ? req.body.items : [];
@@ -2552,7 +2591,8 @@ app.post('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
   const items = parseBrasilOrderItems(incoming);
   const validationError = validateOrderInput(incoming, items);
   if (validationError) return res.status(400).json({ error: validationError });
-  const token = crypto.randomBytes(16).toString('hex');
+  // Si el pedido se había guardado antes ("Guardar pedido"), se envía ese mismo: pasa de guardado a enviado.
+  const token = (await reusableDraftToken(req.body?.draftToken)) || crypto.randomBytes(16).toString('hex');
   const filename = `pedido-brasil-${new Date().toISOString().slice(0, 10)}-${token.slice(0, 6)}.xlsx`;
   const xlsx = buildOrderExcelXlsx({
     clientName: req.user.name || req.user.username,

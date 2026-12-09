@@ -810,6 +810,7 @@ function saveCartLocal() {
   } catch {}
 }
 function saveCart() {
+  if (!cart.length) setBrasilDraftToken('');
   saveCartLocal();
   cartSync?.changed();
   updateCartBadge();
@@ -989,6 +990,7 @@ async function init() {
     if ($('logoHome')) $('logoHome').href = '/brasil';
     document.body.classList.add('brasil-mode');
     if ($('brasilImport')) $('brasilImport').hidden = false;
+    if ($('saveOrderBrasilBtn')) $('saveOrderBrasilBtn').hidden = false;
     if ($('cartTitle')) $('cartTitle').textContent = 'Pedido Brasil';
     if ($('viewPedidoPageBtn')) $('viewPedidoPageBtn').hidden = false;
     if ($('dockPedidoPageBtn')) $('dockPedidoPageBtn').hidden = false;
@@ -1145,6 +1147,7 @@ async function init() {
   });
   $('clearCartBtn').addEventListener('click', clearCart);
   $('saveNewCartBtn')?.addEventListener('click', saveAndStartNew);
+  $('saveOrderBrasilBtn')?.addEventListener('click', saveOrderBrasil);
   $('toggleSavedBtn')?.addEventListener('click', () => toggleSavedList());
   $('savedList')?.addEventListener('click', e => {
     const openBtn = e.target.closest('[data-open-saved]');
@@ -1867,6 +1870,7 @@ async function saveAndStartNew() {
   if (btn) btn.disabled = true;
   try {
     const saved = await storeCurrentOrder(name.trim() || defaultOrderName());
+    setBrasilDraftToken('');
     cart = [];
     cartNotes = '';
     saveCart();
@@ -1887,6 +1891,7 @@ async function openSavedOrder(id) {
     if (cart.length) autoSaved = await storeCurrentOrder(`${defaultOrderName()} (anterior)`);
     const data = await api(`/api/cart/saved/${encodeURIComponent(id)}/open?${savedModeQuery()}`, { method: 'POST', body: {} });
     const order = data.order || {};
+    setBrasilDraftToken('');
     cart = (order.items || []).filter(item => item && item.code && item.qty > 0);
     cartNotes = String(order.notes || '').slice(0, 800);
     saveCart();
@@ -1911,6 +1916,39 @@ async function deleteSavedOrder(id) {
   loadSavedOrders();
 }
 
+/* ---------- Guardar pedido Brasil (queda en Administración → Pedidos Brasil, sin enviarlo) ---------- */
+function brasilDraftKey() {
+  return `lupo-brasil-draft-v1-${currentUser?.username || 'anon'}`;
+}
+function brasilDraftToken() {
+  try { return localStorage.getItem(brasilDraftKey()) || ''; } catch { return ''; }
+}
+function setBrasilDraftToken(token) {
+  if (!brasilMode) return;
+  try {
+    if (token) localStorage.setItem(brasilDraftKey(), token);
+    else localStorage.removeItem(brasilDraftKey());
+  } catch {}
+}
+async function saveOrderBrasil() {
+  if (!brasilMode || !cart.length) return;
+  const btn = $('saveOrderBrasilBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api('/api/admin/orders-brasil/save', {
+      method: 'POST',
+      body: { items: cart, notes: cartNotes, draftToken: brasilDraftToken() }
+    });
+    setBrasilDraftToken(data.token || '');
+    const time = new Date(data.savedAt || Date.now()).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    showSavedMsg(`${data.updated ? 'Pedido actualizado' : 'Pedido guardado'} a las ${time}. Lo ves en Administración → Pedidos Brasil.`);
+  } catch (err) {
+    showSavedMsg(err.message || 'No se pudo guardar el pedido.', false);
+  } finally {
+    if (btn) btn.disabled = !cart.length;
+  }
+}
+
 function openCart() {
   renderCart();
   loadSavedOrders();
@@ -1931,6 +1969,7 @@ function renderCart() {
   renderCartTotals(money, missing);
   $('clearCartBtn').disabled = !cart.length;
   if ($('saveNewCartBtn')) $('saveNewCartBtn').disabled = !cart.length;
+  if ($('saveOrderBrasilBtn')) $('saveOrderBrasilBtn').disabled = !cart.length;
   if ($('sendWhatsappBtn')) $('sendWhatsappBtn').disabled = !cart.length || missing > 0;
   if ($('downloadExcelBtn')) $('downloadExcelBtn').disabled = !cart.length;
   if ($('cartNotes') && $('cartNotes').value !== cartNotes) $('cartNotes').value = cartNotes;
@@ -2076,8 +2115,10 @@ async function sendOrderWhatsapp() {
     const endpoint = brasilMode ? '/api/admin/orders-brasil' : '/api/orders';
     const data = await api(endpoint, {
       method: 'POST',
-      body: { items: cart, notes: cartNotes }
+      body: { items: cart, notes: cartNotes, ...(brasilMode ? { draftToken: brasilDraftToken() } : {}) }
     });
+    // Ya enviado: si se vuelve a guardar, es un pedido nuevo.
+    if (brasilMode) setBrasilDraftToken('');
     if (data.whatsappUrl) {
       window.open(data.whatsappUrl, '_blank', 'noopener');
       return;

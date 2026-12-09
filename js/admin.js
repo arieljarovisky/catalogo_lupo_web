@@ -2018,8 +2018,10 @@ function orderAuthorKey(o) {
 function filteredOrdersBrasil() {
   const who = $('ordersBrasilUser')?.value || '';
   const q = normalizeText($('ordersBrasilSearch')?.value || '');
+  const status = $('ordersBrasilStatus')?.value || '';
   return ordersBrasil.list.filter(o => {
     if (who && orderAuthorKey(o) !== who) return false;
+    if (status && (o.status || 'enviado') !== status) return false;
     if (!q) return true;
     return normalizeText(`${orderAuthor(o)} ${o.username} ${o.notes} ${o.search || ''}`).includes(q);
   });
@@ -2058,6 +2060,9 @@ function renderOrdersBrasil() {
     const sub = o.userName && o.username ? o.username : '';
     return `<tr data-order-brasil="${escapeHtml(o.token)}" class="${open ? 'selected' : ''}">
       <td>${escapeHtml(orderDate(o.createdAt))}${o.imported ? '<span class="sub" title="Pedido enviado antes de que existiera esta lista; se leyó de su Excel.">Importado del Excel</span>' : ''}</td>
+      <td>${o.status === 'guardado'
+        ? `<span class="order-status saved" title="${o.updatedAt ? `Último guardado: ${escapeHtml(orderDate(o.updatedAt))}` : ''}">Guardado</span>`
+        : '<span class="order-status sent">Enviado</span>'}</td>
       <td><b>${escapeHtml(orderAuthor(o))}</b>${sub ? `<span class="sub">${escapeHtml(sub)}</span>` : ''}</td>
       <td class="num">${o.lines}</td>
       <td class="num">${o.units}</td>
@@ -2067,8 +2072,8 @@ function renderOrdersBrasil() {
         <button type="button" class="btn btn-ghost btn-sm" data-order-toggle>${open ? 'Cerrar' : 'Ver'}</button>
         <a class="btn btn-ghost btn-sm" href="/pedido/${encodeURIComponent(o.token)}" data-order-excel>Excel</a>
       </td>
-    </tr>${open ? `<tr class="order-detail-row"><td colspan="7">${orderDetailHtml(o)}</td></tr>` : ''}`;
-  }).join('') || `<tr><td colspan="7" class="muted">${ordersBrasil.loaded ? 'Todavía no hay pedidos Brasil enviados.' : 'Cargando pedidos…'}</td></tr>`;
+    </tr>${open ? `<tr class="order-detail-row"><td colspan="8">${orderDetailHtml(o)}</td></tr>` : ''}`;
+  }).join('') || `<tr><td colspan="8" class="muted">${ordersBrasil.loaded ? 'No hay pedidos Brasil para mostrar.' : 'Cargando pedidos…'}</td></tr>`;
   const units = rows.reduce((sum, o) => sum + o.units, 0);
   const usd = rows.reduce((sum, o) => sum + (Number.isFinite(o.totalUsd) ? o.totalUsd : 0), 0);
   $('ordersBrasilStats').textContent = rows.length
@@ -2126,6 +2131,7 @@ async function toggleOrderBrasil(token) {
 function bindOrdersBrasil() {
   $('ordersBrasilSearch')?.addEventListener('input', renderOrdersBrasil);
   $('ordersBrasilUser')?.addEventListener('change', renderOrdersBrasil);
+  $('ordersBrasilStatus')?.addEventListener('change', renderOrdersBrasil);
   $('ordersBrasilRefresh')?.addEventListener('click', () => loadOrdersBrasil());
   $('ordersBrasilRows')?.addEventListener('click', e => {
     if (e.target.closest('[data-order-excel]') || e.target.closest('.order-detail-row')) return;
