@@ -18,13 +18,60 @@ function productOrigin(p) {
   return p?.origin === 'local' ? 'local' : 'brasil';
 }
 
+// Catálogos propios (armados en Catálogos PDF) que se ven como pestaña en el catálogo de Argentina.
+// Mismo criterio que webCustomCatalogs() del servidor: visibles, con nombre, con productos y sin
+// pisar a un catálogo de siempre. Sus artículos se venden en Argentina aunque vengan de Brasil.
+let ownCatalogIndex = new Map(); // productId → { nombre de catálogo: posición }
+let ownCatalogNames = [];
+
+function rebuildOwnCatalogIndex() {
+  const taken = new Set(ARGENTINA_CATALOG_FALLBACK);
+  ownCatalogIndex = new Map();
+  ownCatalogNames = [];
+  for (const c of customCatalogs) {
+    if (c.showInWeb === false || !c.name || !(c.productIds || []).length) continue;
+    if (taken.has(c.name)) continue;
+    taken.add(c.name);
+    ownCatalogNames.push(c.name);
+    c.productIds.forEach((id, index) => {
+      const entry = ownCatalogIndex.get(id) || {};
+      if (!(c.name in entry)) entry[c.name] = index;
+      ownCatalogIndex.set(id, entry);
+    });
+  }
+}
+
+function ownCatalogsOf(p) {
+  return Object.keys(ownCatalogIndex.get(p?.id) || {});
+}
+
+function inOwnCatalog(p, name) {
+  return Object.prototype.hasOwnProperty.call(ownCatalogIndex.get(p?.id) || {}, name);
+}
+
+function isOwnCatalogName(name) {
+  return ownCatalogNames.includes(name);
+}
+
+/** Producto que solo se vende en Argentina por estar en un catálogo propio (no en uno de siempre). */
+function onlyInOwnCatalog(p) {
+  return !p.inArgentina && ownCatalogsOf(p).length > 0;
+}
+
+function matchesCatalog(p, catalog, scope = productScope) {
+  if (!catalog) return true;
+  if (scope === 'local' && isOwnCatalogName(catalog)) return inOwnCatalog(p, catalog);
+  return catalogNameFor(p, scope) === catalog;
+}
+
 function productsInScope(scope = productScope) {
-  if (scope === 'local') return products.filter(p => p.inArgentina);
+  if (scope === 'local') return products.filter(p => p.inArgentina || ownCatalogsOf(p).length > 0);
   return products.filter(p => productOrigin(p) === 'brasil');
 }
 
 function catalogNameFor(p, scope = productScope) {
   if (scope === 'local' && p.argentinaCatalog) return p.argentinaCatalog;
+  if (scope === 'local' && onlyInOwnCatalog(p)) return ownCatalogsOf(p)[0];
   return p.catalog;
 }
 
@@ -100,13 +147,16 @@ function switchTab(tab) {
 }
 
 function catalogOptionsHtml(list, scope = productScope) {
-  const catalogNames = [...new Set(list.map(p => catalogNameFor(p, scope)))].sort((a, b) => {
+  const own = scope === 'local' ? ownCatalogNames.filter(name => list.some(p => inOwnCatalog(p, name))) : [];
+  const catalogNames = [...new Set(list.map(p => catalogNameFor(p, scope)))].filter(name => !own.includes(name)).sort((a, b) => {
     const al = LINGERIE_CATALOGS.has(a) ? 0 : 1;
     const bl = LINGERIE_CATALOGS.has(b) ? 0 : 1;
     if (al !== bl) return al - bl;
     return catalogLabel(a).localeCompare(catalogLabel(b), 'es');
   });
-  return `<option value="">Todos los catálogos</option>` + catalogNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(catalogLabel(c))}</option>`).join('');
+  const options = names => names.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(catalogLabel(c))}</option>`).join('');
+  return `<option value="">Todos los catálogos</option>` + options(catalogNames) +
+    (own.length ? `<optgroup label="Mis catálogos">${options(own)}</optgroup>` : '');
 }
 
 function fillCatalogFilters() {
@@ -133,13 +183,17 @@ function filteredProducts() {
   const catalog = $('productCatalogFilter')?.value || '';
   const fob = $('productFobFilter')?.value || '';
   return productsInScope().filter(p => {
-    if (catalog && catalogNameFor(p) !== catalog) return false;
+    if (!matchesCatalog(p, catalog)) return false;
     if (fob === 'with' && !Number.isFinite(p.fobUsd)) return false;
     if (fob === 'without' && Number.isFinite(p.fobUsd)) return false;
     const shownCatalog = catalogNameFor(p);
-    const blob = normalizeText([p.code, translateText(p.name), catalogLabel(shownCatalog), shownCatalog, catalogLabel(p.catalog), p.catalog, p.category, p.discontinued ? 'discontinuado' : ''].join(' '));
+    const blob = normalizeText([p.code, translateText(p.name), catalogLabel(shownCatalog), shownCatalog, catalogLabel(p.catalog), p.catalog, ...(productScope === 'local' ? ownCatalogsOf(p) : []), p.category, p.discontinued ? 'discontinuado' : ''].join(' '));
     return !q || blob.includes(q);
   }).sort((a, b) => {
+    // En un catálogo propio, el mismo orden que el PDF y la pestaña de la web.
+    if (productScope === 'local' && isOwnCatalogName(catalog)) {
+      return ownCatalogIndex.get(a.id)[catalog] - ownCatalogIndex.get(b.id)[catalog];
+    }
     const al = LINGERIE_CATALOGS.has(catalogNameFor(a)) ? 0 : 1;
     const bl = LINGERIE_CATALOGS.has(catalogNameFor(b)) ? 0 : 1;
     if (al !== bl) return al - bl;
@@ -222,13 +276,18 @@ function renderProducts() {
     const href = pdfHref(p);
     const orderVal = Number.isFinite(p.sortOrder) ? p.sortOrder : '';
     const shownCatalog = catalogNameFor(p);
-    const catalogNote = productScope === 'local' && p.origin === 'brasil'
+    const own = ownCatalogsOf(p);
+    const ownOnly = local && onlyInOwnCatalog(p);
+    const ownNote = own.length
+      ? `<div class="muted" style="font-size:12px;">Mis catálogos: ${escapeHtml(own.map(catalogLabel).join(', '))}</div>`
+      : '';
+    const catalogNote = (local && p.origin === 'brasil'
       ? '<div class="muted" style="font-size:12px;">Desde Brasil</div>'
-      : (productScope === 'brasil' && p.inArgentina ? '<div class="mini-tag" style="margin-top:4px;">En Argentina</div>' : '');
+      : (!local && p.inArgentina ? '<div class="mini-tag" style="margin-top:4px;">En Argentina</div>' : '')) + ownNote;
     return `
     <tr data-product="${escapeHtml(p.id)}">
       <td class="col-brasil-only"><input type="checkbox" data-pick="${escapeHtml(p.id)}"></td>
-      <td class="col-local-only"><input type="checkbox" data-id="${escapeHtml(p.id)}" ${p.published ? 'checked' : ''}></td>
+      <td class="col-local-only">${ownOnly ? '' : `<input type="checkbox" data-id="${escapeHtml(p.id)}" ${p.published ? 'checked' : ''}>`}</td>
       <td><button class="thumb-edit" type="button" data-edit="${escapeHtml(p.id)}" title="Editar foto"><img class="thumb-mini" loading="lazy" decoding="async" src="${escapeHtml(adminImage(p))}" alt=""></button></td>
       <td class="col-local-only"><input class="sort-order-input" type="number" min="0" step="1" inputmode="numeric" data-sort="${escapeHtml(p.id)}" value="${escapeHtml(String(orderVal))}" placeholder="—" title="Menor número = aparece antes"></td>
       <td><b>${escapeHtml(p.code)}</b></td>
@@ -240,10 +299,12 @@ function renderProducts() {
         <select data-badge="${escapeHtml(p.id)}">${badgeOptions(p.badge)}</select>
         ${p.badge ? `<div class="mini-tag" style="${escapeHtml(labelPreviewStyle(labels.find(l => l.id === p.badge)))}">${escapeHtml(badgeLabel(p.badge, p.badgeText))}</div>` : ''}
       </td>
-      <td class="col-local-only"><span class="status-pill ${p.published ? 'on' : 'off'}">${p.published ? 'Visible' : 'Oculto'}</span></td>
+      <td class="col-local-only">${ownOnly
+        ? '<span class="status-pill on" title="Se ve en la pestaña de su catálogo propio">Visible</span>'
+        : `<span class="status-pill ${p.published ? 'on' : 'off'}">${p.published ? 'Visible' : 'Oculto'}</span>`}</td>
       <td>
         <button class="btn btn-ghost" type="button" data-edit="${escapeHtml(p.id)}">Editar</button>
-        ${productScope === 'local' && p.origin === 'brasil' ? `<button class="btn btn-ghost" type="button" data-remove-argentina="${escapeHtml(p.id)}">Quitar</button>` : ''}
+        ${local && p.origin === 'brasil' && p.inArgentina ? `<button class="btn btn-ghost" type="button" data-remove-argentina="${escapeHtml(p.id)}">Quitar</button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -637,8 +698,8 @@ function filteredPriceProducts() {
   const catalog = $('priceCatalogFilter')?.value || '';
   return productsInScope('local').filter(p => {
     const shownCatalog = catalogNameFor(p, 'local');
-    if (catalog && shownCatalog !== catalog) return false;
-    const blob = normalizeText([p.code, translateText(p.name), catalogLabel(shownCatalog), shownCatalog, p.catalog].join(' '));
+    if (!matchesCatalog(p, catalog, 'local')) return false;
+    const blob = normalizeText([p.code, translateText(p.name), catalogLabel(shownCatalog), shownCatalog, p.catalog, ...ownCatalogsOf(p)].join(' '));
     return !q || blob.includes(q);
   });
 }
@@ -1033,6 +1094,11 @@ function renderCustomCatalogs() {
 async function refreshCustomCatalogs() {
   customCatalogs = (await api('/api/admin/custom-catalogs')).catalogs || [];
   renderCustomCatalogs();
+  // Los catálogos propios también se venden en Argentina: sumarlos a la pestaña Argentina y a precios.
+  rebuildOwnCatalogIndex();
+  fillCatalogFilters();
+  renderProducts();
+  renderPrices();
 }
 
 function builderCatalogName(p) {
