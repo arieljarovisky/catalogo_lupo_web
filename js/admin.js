@@ -141,6 +141,7 @@ function switchTab(tab) {
   }
   if (tab === 'labels') renderLabels();
   if (tab === 'activity') refreshActivity();
+  if (tab === 'orders-brasil') loadOrdersBrasil();
   const panelId = panelIdForTab(tab);
   document.querySelectorAll('.admin-tabs [data-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
   document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.id === `panel-${panelId}`));
@@ -1394,6 +1395,7 @@ async function init() {
   renderCatalogs();
   bindCatalogBuilder();
   bindActivity();
+  bindOrdersBrasil();
   refreshCustomCatalogs().catch(err => showFlash(err.message, true));
 
   document.querySelectorAll('.admin-tabs [data-tab]').forEach(btn => {
@@ -1989,6 +1991,146 @@ async function init() {
       $('whatsappNumber').value = saved.whatsappNumber || '';
       showFlash('WhatsApp guardado. Los pedidos te van a llegar ahí con el Excel.');
     } catch (err) { showFlash(err.message, true); }
+  });
+}
+
+/* ---------- Pedidos Brasil (historial de todos los administradores) ---------- */
+
+const ordersBrasil = { list: [], open: '', details: new Map(), loading: false, loaded: false };
+
+function orderAuthor(o) {
+  return o.userName || o.username || 'Sin usuario';
+}
+
+function orderDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('es-AR', { timeZone: AR_TZ, hourCycle: 'h23', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function orderUsd(n) {
+  return Number.isFinite(n) ? `USD ${n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
+}
+
+function orderAuthorKey(o) {
+  return o.userId || `u:${String(o.username || '').toLowerCase()}`;
+}
+
+function filteredOrdersBrasil() {
+  const who = $('ordersBrasilUser')?.value || '';
+  const q = normalizeText($('ordersBrasilSearch')?.value || '');
+  return ordersBrasil.list.filter(o => {
+    if (who && orderAuthorKey(o) !== who) return false;
+    if (!q) return true;
+    return normalizeText(`${orderAuthor(o)} ${o.username} ${o.notes} ${o.search || ''}`).includes(q);
+  });
+}
+
+function orderDetailHtml(o) {
+  const detail = ordersBrasil.details.get(o.token);
+  if (!detail) return '<p class="muted">Cargando líneas…</p>';
+  const items = detail.items || [];
+  const rows = items.map(i => {
+    const fob = Number.isFinite(i.fobUsd) ? i.fobUsd : null;
+    return `<tr>
+      <td><b>${escapeHtml(i.code)}</b></td>
+      <td>${escapeHtml(translateText(i.name || ''))}</td>
+      <td>${escapeHtml(i.size || '')}</td>
+      <td>${escapeHtml([i.colorCode, i.colorName].filter(Boolean).join(' · '))}</td>
+      <td class="num">${Number(i.qty) || 0}</td>
+      <td class="num">${fob != null ? escapeHtml(orderUsd(fob)) : '—'}</td>
+      <td class="num">${fob != null ? escapeHtml(orderUsd(fob * (Number(i.qty) || 0))) : '—'}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="muted">Este pedido no tiene líneas guardadas.</td></tr>';
+  return `${detail.notes ? `<p class="order-notes"><b>Notas:</b> ${escapeHtml(detail.notes)}</p>` : ''}
+    <table class="admin-table order-lines">
+      <thead><tr><th>Código</th><th>Producto</th><th>Talle</th><th>Color</th><th class="num">Cant.</th><th class="num">FOB</th><th class="num">Total</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="4"><b>Total</b></td><td class="num"><b>${o.units}</b></td><td></td><td class="num"><b>${escapeHtml(orderUsd(o.totalUsd))}</b></td></tr></tfoot>
+    </table>`;
+}
+
+function renderOrdersBrasil() {
+  const tbody = $('ordersBrasilRows');
+  if (!tbody) return;
+  const rows = filteredOrdersBrasil();
+  tbody.innerHTML = rows.map(o => {
+    const open = o.token === ordersBrasil.open;
+    const sub = o.userName && o.username ? o.username : '';
+    return `<tr data-order-brasil="${escapeHtml(o.token)}" class="${open ? 'selected' : ''}">
+      <td>${escapeHtml(orderDate(o.createdAt))}${o.imported ? '<span class="sub" title="Pedido enviado antes de que existiera esta lista; se leyó de su Excel.">Importado del Excel</span>' : ''}</td>
+      <td><b>${escapeHtml(orderAuthor(o))}</b>${sub ? `<span class="sub">${escapeHtml(sub)}</span>` : ''}</td>
+      <td class="num">${o.lines}</td>
+      <td class="num">${o.units}</td>
+      <td class="num">${escapeHtml(orderUsd(o.totalUsd))}</td>
+      <td class="order-notes-cell">${escapeHtml(o.notes || '')}</td>
+      <td class="actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-order-toggle>${open ? 'Cerrar' : 'Ver'}</button>
+        <a class="btn btn-ghost btn-sm" href="/pedido/${encodeURIComponent(o.token)}" data-order-excel>Excel</a>
+      </td>
+    </tr>${open ? `<tr class="order-detail-row"><td colspan="7">${orderDetailHtml(o)}</td></tr>` : ''}`;
+  }).join('') || `<tr><td colspan="7" class="muted">${ordersBrasil.loaded ? 'Todavía no hay pedidos Brasil enviados.' : 'Cargando pedidos…'}</td></tr>`;
+  const units = rows.reduce((sum, o) => sum + o.units, 0);
+  const usd = rows.reduce((sum, o) => sum + (Number.isFinite(o.totalUsd) ? o.totalUsd : 0), 0);
+  $('ordersBrasilStats').textContent = rows.length
+    ? `${rows.length} pedido${rows.length === 1 ? '' : 's'} · ${units} unidades · ${orderUsd(usd)}`
+    : '';
+}
+
+function fillOrdersBrasilUsers() {
+  const select = $('ordersBrasilUser');
+  if (!select) return;
+  const current = select.value;
+  const authors = new Map();
+  for (const o of ordersBrasil.list) {
+    const key = orderAuthorKey(o);
+    const a = authors.get(key) || { label: orderAuthor(o), count: 0 };
+    a.count++;
+    authors.set(key, a);
+  }
+  select.innerHTML = '<option value="">Todos los administradores</option>' + [...authors.entries()]
+    .sort((a, b) => a[1].label.localeCompare(b[1].label, 'es'))
+    .map(([key, a]) => `<option value="${escapeHtml(key)}">${escapeHtml(a.label)} (${a.count})</option>`).join('');
+  select.value = authors.has(current) ? current : '';
+}
+
+async function loadOrdersBrasil() {
+  if (ordersBrasil.loading) return;
+  ordersBrasil.loading = true;
+  if (!ordersBrasil.loaded) renderOrdersBrasil();
+  try {
+    const data = await api('/api/admin/orders-brasil');
+    ordersBrasil.list = data.orders || [];
+    ordersBrasil.loaded = true;
+    fillOrdersBrasilUsers();
+    renderOrdersBrasil();
+  } catch (err) {
+    showFlash(err.message || 'No se pudieron cargar los pedidos Brasil.', true);
+  } finally {
+    ordersBrasil.loading = false;
+  }
+}
+
+async function toggleOrderBrasil(token) {
+  ordersBrasil.open = ordersBrasil.open === token ? '' : token;
+  renderOrdersBrasil();
+  if (!ordersBrasil.open || ordersBrasil.details.has(token)) return;
+  try {
+    const data = await api(`/api/admin/orders-brasil/${encodeURIComponent(token)}`);
+    ordersBrasil.details.set(token, data.order);
+    renderOrdersBrasil();
+  } catch (err) {
+    showFlash(err.message || 'No se pudo abrir el pedido.', true);
+  }
+}
+
+function bindOrdersBrasil() {
+  $('ordersBrasilSearch')?.addEventListener('input', renderOrdersBrasil);
+  $('ordersBrasilUser')?.addEventListener('change', renderOrdersBrasil);
+  $('ordersBrasilRefresh')?.addEventListener('click', () => loadOrdersBrasil());
+  $('ordersBrasilRows')?.addEventListener('click', e => {
+    if (e.target.closest('[data-order-excel]') || e.target.closest('.order-detail-row')) return;
+    const row = e.target.closest('[data-order-brasil]');
+    if (row) toggleOrderBrasil(row.dataset.orderBrasil);
   });
 }
 

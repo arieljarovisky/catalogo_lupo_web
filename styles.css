@@ -2577,3 +2577,16 @@ button, input, select, textarea { font-family: var(--font); }
   text-transform: uppercase;
 }
 .product.is-discontinued .thumb img { filter: grayscale(.6); opacity: .8; }
+
+/* ---------- Admin: pedidos Brasil de todos los administradores ---------- */
+.orders-brasil-table > tbody > tr[data-order-brasil] { cursor: pointer; }
+.orders-brasil-table > tbody > tr.selected { background: #eef4fb; }
+.orders-brasil-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-brasil-table .sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.orders-brasil-table .order-notes-cell { max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.orders-brasil-table td.actions { white-space: nowrap; text-align: right; }
+.orders-brasil-table td.actions .btn { padding: 6px 12px; font-size: 11px; }
+.orders-brasil-table .order-detail-row > td { background: #f7f9fc; padding: 12px 16px 18px; }
+.orders-brasil-table .order-notes { margin: 0 0 10px; font-size: 13px; }
+.orders-brasil-table .order-lines { background: #fff; font-size: 13px; }
+.orders-brasil-table .order-lines tfoot td { border-top: 1px solid var(--line); }
