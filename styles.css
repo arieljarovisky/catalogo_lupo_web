@@ -2597,3 +2597,6 @@ button, input, select, textarea { font-family: var(--font); }
 
 .brasil-access { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: 13px; white-space: nowrap; }
 td select[data-brasil-list] { max-width: 170px; margin-top: 4px; }
+.orders-brasil-table .order-line-photo { display: block; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background: #f3f3f3; border: 1px solid var(--line); }
+.orders-brasil-table .order-line-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.orders-brasil-table .order-lines td { vertical-align: middle; }

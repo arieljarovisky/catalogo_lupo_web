@@ -2139,7 +2139,11 @@ function orderDetailHtml(o) {
   const items = detail.items || [];
   const rows = items.map(i => {
     const fob = Number.isFinite(i.fobUsd) ? i.fobUsd : null;
+    const photo = i.image
+      ? `<a href="${escapeHtml(i.image)}" target="_blank" rel="noopener" class="order-line-photo"><img src="${escapeHtml(i.image)}" alt="${escapeHtml(`${i.code} ${i.colorName || ''}`.trim())}" loading="lazy"></a>`
+      : '<span class="order-line-photo empty" aria-hidden="true"></span>';
     return `<tr>
+      <td>${photo}</td>
       <td><b>${escapeHtml(i.code)}</b></td>
       <td>${escapeHtml(translateText(i.name || ''))}</td>
       <td>${escapeHtml(i.size || '')}</td>
@@ -2148,12 +2152,12 @@ function orderDetailHtml(o) {
       <td class="num">${fob != null ? escapeHtml(orderUsd(fob)) : '—'}</td>
       <td class="num">${fob != null ? escapeHtml(orderUsd(fob * (Number(i.qty) || 0))) : '—'}</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="7" class="muted">Este pedido no tiene líneas guardadas.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="muted">Este pedido no tiene líneas guardadas.</td></tr>';
   return `${detail.notes ? `<p class="order-notes"><b>Notas:</b> ${escapeHtml(detail.notes)}</p>` : ''}
     <table class="admin-table order-lines">
-      <thead><tr><th>Código</th><th>Producto</th><th>Talle</th><th>Color</th><th class="num">Cant.</th><th class="num">FOB</th><th class="num">Total</th></tr></thead>
+      <thead><tr><th>Foto</th><th>Código</th><th>Producto</th><th>Talle</th><th>Color</th><th class="num">Cant.</th><th class="num">FOB</th><th class="num">Total</th></tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><td colspan="4"><b>Total</b></td><td class="num"><b>${o.units}</b></td><td></td><td class="num"><b>${escapeHtml(orderUsd(o.totalUsd))}</b></td></tr></tfoot>
+      <tfoot><tr><td colspan="5"><b>Total</b></td><td class="num"><b>${o.units}</b></td><td></td><td class="num"><b>${escapeHtml(orderUsd(o.totalUsd))}</b></td></tr></tfoot>
     </table>`;
 }
 

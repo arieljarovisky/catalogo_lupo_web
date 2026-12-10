@@ -2906,10 +2906,51 @@ app.get('/api/admin/orders-brasil', requireAdmin, async (req, res) => {
   }
 });
 
+/**
+ * Foto de cada línea de un pedido Brasil: la del color pedido (de cualquier catálogo que traiga
+ * ese artículo) y, si ese color no tiene foto, la principal del artículo. Mismo criterio que
+ * la vista del pedido con fotos (/brasil/pedido).
+ */
+function brasilOrderLineImages(items) {
+  const codeKey = v => String(v || '').trim().toUpperCase().replace(/^0+/, '').replace(/[^A-Z0-9]/g, '');
+  const nameKey = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  // Los recortes de la grilla de muestras de los PDF no son fotos del producto.
+  const isSwatch = src => /(^|\/)assets\/colors\/(?!white\/)[^/]+$/i.test(String(src || '').split('?')[0]);
+  const byCode = new Map();
+  for (const p of PRODUCTS) {
+    const key = codeKey(p.code);
+    if (!key) continue;
+    if (!byCode.has(key)) byCode.set(key, []);
+    byCode.get(key).push(p);
+  }
+  return items.map(item => {
+    const candidates = (item.productId && PRODUCT_BY_ID.get(item.productId) ? [PRODUCT_BY_ID.get(item.productId)] : [])
+      .concat(byCode.get(codeKey(item.code)) || []);
+    const colorCode = String(item.colorCode || '').trim();
+    const colorName = nameKey(item.colorName);
+    let image = '';
+    if (colorCode || colorName) {
+      for (const p of candidates) {
+        const c = resolvedColors(p, { includeHidden: true }).find(x =>
+          (colorCode && String(x.code) === colorCode) || (colorName && nameKey(x.name) === colorName));
+        if (c?.image && (c.hasCustomImage || !isSwatch(c.image))) { image = c.image; break; }
+      }
+    }
+    if (!image) {
+      for (const p of candidates) {
+        const main = resolvedImage(p);
+        if (main && !isSwatch(main)) { image = main; break; }
+      }
+    }
+    return { ...item, image: image ? (/^https?:/i.test(image) ? image : `/${String(image).replace(/^\/+/, '')}`) : '' };
+  });
+}
+
 app.get('/api/admin/orders-brasil/:token', requireAdmin, async (req, res) => {
   try {
     const order = await brasilOrders.get(String(req.params.token || '').replace(/[^a-f0-9]/gi, ''));
     if (!order) return res.status(404).json({ error: 'No se encontró ese pedido.' });
+    order.items = brasilOrderLineImages(order.items || []);
     res.set('Cache-Control', 'no-store');
     res.json({ order });
   } catch (err) {
