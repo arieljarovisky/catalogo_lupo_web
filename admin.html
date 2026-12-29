@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=46">
+  <link rel="stylesheet" href="/styles.css?v=47">
 </head>
 <body>
   <div class="topbar">
@@ -65,6 +65,7 @@
           <option value="with">Con FOB</option>
           <option value="without">Sin FOB</option>
         </select>
+        <button id="openStoreImport" class="btn btn-red" type="button" data-local-only>Subir desde Tienda Nube</button>
         <button id="publishFiltered" class="btn btn-black" type="button" data-local-only>Publicar filtrados</button>
         <button id="hideFiltered" class="btn btn-ghost" type="button" data-local-only>Ocultar filtrados</button>
         <select id="bulkBadge" data-local-only></select>
@@ -645,7 +646,62 @@
     </aside>
   </div>
 
+  <div id="storeImport" class="editor-drawer" hidden>
+    <div class="editor-backdrop" data-close-store></div>
+    <aside class="editor-panel catalog-builder-panel" role="dialog" aria-labelledby="storeTitle">
+      <div class="cart-panel-head catalog-builder-head">
+        <div>
+          <h2 id="storeTitle">Subir desde Tienda Nube</h2>
+          <p id="storeCount" class="muted">Elegí un artículo de tu tienda</p>
+        </div>
+        <button id="closeStore" class="btn btn-ghost" type="button">Cerrar</button>
+      </div>
+      <div class="catalog-builder-body">
+        <p id="storeMsg" class="flash" role="status" hidden></p>
+        <div class="catalog-builder-cols store-cols">
+          <div class="catalog-builder-pick">
+            <div class="catalog-builder-filters store-filters">
+              <input id="storeSearch" placeholder="Buscar por nombre o código, o pegar el link del artículo" aria-label="Buscar en la Tienda Nube">
+              <button id="storeRefresh" class="btn btn-ghost" type="button">Actualizar</button>
+            </div>
+            <div id="storeResults" class="builder-grid"></div>
+          </div>
+          <form id="storeForm" class="store-form">
+            <p id="storeEmpty" class="builder-empty">Elegí un artículo de la lista para ver sus talles y colores.</p>
+            <div id="storeFields" class="store-fields" hidden>
+              <div id="storePhotos" class="store-photos"></div>
+              <p id="storeWarn" class="store-warn" hidden></p>
+              <div class="store-row">
+                <div class="field">
+                  <label for="storeCode">Código</label>
+                  <input id="storeCode" maxlength="30" required>
+                </div>
+                <div class="field">
+                  <label for="storeCatalog">Catálogo</label>
+                  <select id="storeCatalog" required></select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="storeName">Nombre</label>
+                <input id="storeName" maxlength="120" required>
+              </div>
+              <fieldset id="storeSizesBox" class="store-options"><legend>Talles</legend><div id="storeSizes"></div></fieldset>
+              <fieldset id="storeColorsBox" class="store-options"><legend>Colores</legend><div id="storeColors"></div></fieldset>
+              <div class="field">
+                <label for="storeDescription">Descripción (opcional)</label>
+                <textarea id="storeDescription" rows="3" maxlength="600"></textarea>
+              </div>
+              <label class="label-check"><input id="storePublished" type="checkbox" checked> Mostrar a los clientes</label>
+              <p class="muted store-note">Se sube sin precio: los clientes ven "Consultar". El precio se carga en Listas de precios.</p>
+              <button id="storeSubmit" class="btn btn-red" type="submit">Subir al catálogo</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </aside>
+  </div>
+
   <script src="/js/common.js?v=9"></script>
-  <script src="/js/admin.js?v=32"></script>
+  <script src="/js/admin.js?v=33"></script>
 </body>
 </html>

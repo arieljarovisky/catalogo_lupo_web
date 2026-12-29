@@ -43,6 +43,7 @@ const {
   normSize
 } = require('./lib/lupohub-stock');
 const { sendOrderToLupohub } = require('./lib/lupohub-orders');
+const tiendanube = require('./lib/tiendanube');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const ROOT = __dirname;
@@ -95,6 +96,22 @@ function loadProducts() {
 
 const PRODUCTS = loadProducts();
 const PRODUCT_BY_ID = new Map(PRODUCTS.map(p => [p.id, p]));
+const CATALOG_PRODUCT_COUNT = PRODUCTS.length;
+/**
+ * Artículos subidos desde la Tienda Nube (db.storeProducts): se suman al final de los de data.js,
+ * así el resto del sistema (precios, pedidos, PDF, SEO) los trata como a cualquier otro.
+ */
+function syncStoreProducts(data) {
+  const base = PRODUCTS.slice(0, CATALOG_PRODUCT_COUNT);
+  const baseIds = new Set(base.map(p => p.id));
+  data.storeProducts = (Array.isArray(data.storeProducts) ? data.storeProducts : [])
+    .filter(p => p && p.id && p.code && LOCAL_CATALOGS.has(p.catalog) && !baseIds.has(p.id));
+  for (const p of PRODUCTS.splice(CATALOG_PRODUCT_COUNT)) PRODUCT_BY_ID.delete(p.id);
+  for (const p of data.storeProducts) {
+    PRODUCTS.push(p);
+    PRODUCT_BY_ID.set(p.id, p);
+  }
+}
 // Nombre y muestra de cada código de color, tomados de todos los catálogos (el más usado gana).
 // Sirve para colores que un artículo no trae en su PDF pero sí vienen en una cotización.
 const COLOR_INFO = (() => {
@@ -348,6 +365,7 @@ function normalizeDb(parsed) {
   data.customCatalogs = Array.isArray(data.customCatalogs) ? data.customCatalogs : [];
   data.fobLists = data.fobLists && typeof data.fobLists === 'object' && !Array.isArray(data.fobLists) ? data.fobLists : {};
   if (!data.sessionSecret) data.sessionSecret = crypto.randomBytes(24).toString('hex');
+  syncStoreProducts(data);
   const validIds = new Set(PRODUCTS.map(p => p.id));
   data.publishedIds = data.publishedIds.filter(id => validIds.has(id));
   for (const id of Object.keys(data.productMeta)) {
@@ -1203,7 +1221,8 @@ function productAdminView(p) {
     badgeText: meta.badgeText || '',
     sortOrder: Number.isFinite(meta.sortOrder) ? meta.sortOrder : null,
     fobUsd: p.fobUsd ?? null,
-    published: published.has(p.id)
+    published: published.has(p.id),
+    storeUrl: p.store?.url || ''
   };
 }
 
@@ -2981,6 +3000,156 @@ app.get('/api/admin/products', requireAdmin, (req, res) => {
 
 app.get('/api/admin/catalogs', requireAdmin, (req, res) => {
   res.json({ catalogs: adminCatalogSummaries() });
+});
+
+// ---- Subir artículos desde la Tienda Nube ----
+
+/** "05693-001" → ["5693", 1]; sin variante → ["5693", null]. */
+function articleKey(code) {
+  const [base, variant] = String(code || '').trim().split(/[-\s/]/);
+  const digits = String(base || '').replace(/\D/g, '').replace(/^0+/, '');
+  return [digits, /^\d+$/.test(variant || '') ? Number(variant) : null];
+}
+
+/** Artículos de Argentina con el mismo código, para avisar antes de subir uno repetido. */
+function sameArticleInCatalog(code, exceptId = '') {
+  const [base, variant] = articleKey(code);
+  if (!base) return [];
+  return PRODUCTS.filter(p => {
+    if (p.id === exceptId || !isArgentinaProduct(p)) return false;
+    const [b, v] = articleKey(p.code);
+    return b === base && (variant === null || v === null || v === variant);
+  }).map(p => ({ id: p.id, code: p.code, name: resolvedName(p), catalog: argentinaCatalogOf(p) }));
+}
+
+function sendStoreError(res, err) {
+  if (!err.status) console.error('Tienda Nube', err);
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'No se pudo completar. Probá de nuevo.' });
+}
+
+const storeProductId = storeId => `tienda-${storeId}`;
+
+app.get('/api/admin/tiendanube/products', requireAdmin, async (req, res) => {
+  try {
+    const items = await tiendanube.listStoreProducts({ force: req.query.refresh === '1' });
+    const uploaded = new Set((db.storeProducts || []).map(p => p.store?.slug));
+    res.json({ store: tiendanube.STORE_HOST, products: items.map(item => ({ ...item, uploaded: uploaded.has(item.slug) })) });
+  } catch (err) { sendStoreError(res, err); }
+});
+
+app.get('/api/admin/tiendanube/product', requireAdmin, async (req, res) => {
+  const slug = tiendanube.slugFromInput(req.query.link);
+  if (!slug) return res.status(400).json({ error: `Pegá el link de un artículo de ${tiendanube.STORE_HOST}.` });
+  try {
+    const product = await tiendanube.fetchStoreProduct(slug);
+    const id = storeProductId(product.storeId);
+    const current = (db.storeProducts || []).find(p => p.id === id);
+    res.json({
+      product,
+      current: current ? {
+        id,
+        code: current.code,
+        name: resolvedName(current),
+        description: current.description,
+        catalog: current.catalog,
+        sizes: sizesFromValue(resolvedSizes(current)),
+        colors: resolvedColors(current).map(c => c.name),
+        published: db.publishedIds.includes(id)
+      } : null,
+      existing: sameArticleInCatalog(product.code, id)
+    });
+  } catch (err) { sendStoreError(res, err); }
+});
+
+app.post('/api/admin/tiendanube/products', requireAdmin, async (req, res) => {
+  const body = req.body || {};
+  const slug = tiendanube.slugFromInput(body.slug);
+  const code = String(body.code || '').replace(/\s+/g, ' ').trim();
+  const name = parseName(body.name);
+  if (!slug) return res.status(400).json({ error: 'Elegí un artículo de la tienda.' });
+  if (!/^[A-Za-z0-9][A-Za-z0-9 ./-]{0,29}$/.test(code)) return res.status(400).json({ error: 'Poné el código del artículo.' });
+  if (!name) return res.status(400).json({ error: 'Poné el nombre del artículo.' });
+  if (!LOCAL_CATALOGS.has(body.catalog)) return res.status(400).json({ error: 'Elegí en qué catálogo va.' });
+  try {
+    // Fotos, talles y colores se leen de la tienda: del navegador solo llega qué se eligió.
+    const source = await tiendanube.fetchStoreProduct(slug);
+    const pick = (all, chosen) => all.filter(x => Array.isArray(chosen) && chosen.map(String).includes(x));
+    const sizes = pick(source.sizes, body.sizes);
+    if (source.sizes.length && !sizes.length) return res.status(400).json({ error: 'Elegí al menos un talle.' });
+    const colorNames = pick(source.colors.map(c => c.name), body.colors);
+    if (source.colors.length && !colorNames.length) return res.status(400).json({ error: 'Elegí al menos un color.' });
+
+    const chosen = source.colors.filter(c => colorNames.includes(c.name));
+    const colorPhotos = new Set(source.colors.map(c => c.image).filter(Boolean));
+    const chosenPhotos = new Set(chosen.map(c => c.image).filter(Boolean));
+    // Fotos de los colores que no se suben: afuera. Las que no son de un color puntual van en todos.
+    const images = source.images.filter(src => !colorPhotos.has(src) || chosenPhotos.has(src));
+    const sharedPhotos = images.filter(src => !colorPhotos.has(src));
+    const taken = new Set();
+    const colors = chosen.map(c => {
+      const colorCode = colorCodeFromName(c.name, taken);
+      taken.add(colorCode);
+      const own = c.image ? [c.image, ...sharedPhotos] : [];
+      return { code: colorCode, name: c.name, hex: c.hex, image: c.image, images: own };
+    });
+    const id = storeProductId(source.storeId);
+    const product = {
+      id,
+      code,
+      name,
+      category: PRODUCTS.find(p => p.catalog === body.catalog && !p.store && !/pijama/i.test(p.catalog))?.category || 'Pijamas',
+      catalog: body.catalog,
+      pdf: '',
+      page: null,
+      image: images[0] || colors[0]?.image || '',
+      images,
+      colors,
+      sizes: sizes.join(' • '),
+      description: String(body.description || '').replace(/\s+/g, ' ').trim().slice(0, 600),
+      tech: [],
+      store: { slug, url: source.url }
+    };
+
+    // La lectura de la tienda tarda: se vuelve a leer la base para no pisar otro cambio.
+    await refreshDbIfStale(true);
+    const existed = (db.storeProducts || []).some(p => p.id === id);
+    db.storeProducts = existed
+      ? db.storeProducts.map(p => (p.id === id ? product : p))
+      : [...(db.storeProducts || []), product];
+    syncStoreProducts(db);
+    // Al volver a subirlo manda lo que se eligió ahora, no los retoques viejos del editor.
+    if (existed) setMeta(id, { name: '', sizes: null, hiddenColors: null });
+    const published = new Set(db.publishedIds);
+    if (body.published === false) published.delete(id);
+    else published.add(id);
+    db.publishedIds = PRODUCTS.map(p => p.id).filter(pid => published.has(pid));
+    await saveDb(db, { kv: ['storeProducts', 'publishedIds'], meta: [id] });
+    res.status(existed ? 200 : 201).json({ product: productAdminView(PRODUCT_BY_ID.get(id)), updated: existed });
+  } catch (err) { sendStoreError(res, err); }
+});
+
+app.delete('/api/admin/tiendanube/products/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  if (!(db.storeProducts || []).some(p => p.id === id)) {
+    return res.status(404).json({ error: 'Ese artículo no se subió desde la Tienda Nube.' });
+  }
+  try {
+    const meta = getMeta(id);
+    for (const src of [meta.image, ...Object.values(meta.colorImages || {})]) await deleteUpload(src);
+    db.storeProducts = db.storeProducts.filter(p => p.id !== id);
+    syncStoreProducts(db);
+    db.publishedIds = db.publishedIds.filter(pid => pid !== id);
+    db.customCatalogs = (db.customCatalogs || []).map(c => ({ ...c, productIds: c.productIds.filter(pid => pid !== id) }));
+    delete db.productMeta[id];
+    const prices = {};
+    for (const list of db.priceLists) {
+      if (!(id in list.prices)) continue;
+      delete list.prices[id];
+      prices[list.id] = { [id]: null };
+    }
+    await saveDb(db, { kv: ['storeProducts', 'publishedIds', 'customCatalogs'], meta: [id], prices });
+    res.json({ ok: true });
+  } catch (err) { sendStoreError(res, err); }
 });
 
 // ---- Catálogos propios: el admin elige productos y se genera el PDF ----

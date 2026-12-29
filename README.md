@@ -91,6 +91,14 @@ curl -H "x-api-key: TU_CLAVE" "https://catalogo.lupo.ar/api/v1/brasil/products?o
 
 Respuesta: `{ total, generatedAt, catalogs: [{ catalog, count }], products: [{ id, code, name, category, catalog, origin, fobUsd, stock, sizes, colors, image, images, pdf, page, description, tech, badge, ... }] }`. Las URLs de imágenes y PDF vienen absolutas.
 
+## Subir artículos desde la Tienda Nube
+
+En `/admin` → Argentina → **Subir desde Tienda Nube** se listan los artículos de lupo.ar. Se elige uno (o se pega su
+link), se marcan los talles y colores que van y el catálogo. Se sube con las fotos de la tienda y **sin precio**.
+
+- Lee las páginas públicas de la tienda (sitemap y ficha): no hace falta clave. Otra tienda: variable `TIENDANUBE_URL`.
+- Se guardan en la base (`app_kv.storeProducts`), no en `data.js`. Volver a subir uno lo actualiza; **Eliminar** lo saca.
+
 ## Catálogos nuevos y artículos discontinuados
 
 Cuando llega un catálogo nuevo, los artículos se extraen del PDF (scripts `extract_*.py`) a un JSON y se cargan con:
