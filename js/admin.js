@@ -287,7 +287,7 @@ function renderProducts() {
       : '';
     const catalogNote = (local && p.origin === 'brasil'
       ? '<div class="muted" style="font-size:12px;">Desde Brasil</div>'
-      : (!local && p.inArgentina ? '<div class="mini-tag" style="margin-top:4px;">En Argentina</div>' : '')) + ownNote;
+      : p.storeUrl ? '<div class="muted" style="font-size:12px;">Desde Tienda Nube</div>' : (!local && p.inArgentina ? '<div class="mini-tag" style="margin-top:4px;">En Argentina</div>' : '')) + ownNote;
     return `
     <tr data-product="${escapeHtml(p.id)}">
       <td class="col-brasil-only"><input type="checkbox" data-pick="${escapeHtml(p.id)}"></td>
@@ -309,6 +309,7 @@ function renderProducts() {
       <td>
         <button class="btn btn-ghost" type="button" data-edit="${escapeHtml(p.id)}">Editar</button>
         ${local && p.origin === 'brasil' && p.inArgentina ? `<button class="btn btn-ghost" type="button" data-remove-argentina="${escapeHtml(p.id)}">Quitar</button>` : ''}
+        ${p.storeUrl ? `<button class="btn btn-ghost" type="button" data-delete-store="${escapeHtml(p.id)}">Eliminar</button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -1453,6 +1454,202 @@ function bindCatalogBuilder() {
   });
 }
 
+// ---------- Subir artículos desde la Tienda Nube ----------
+let storeItems = [];
+let storeProduct = null;
+let storeRequest = 0;
+
+function storeMessage(text, err = false) {
+  $('storeMsg').hidden = !text;
+  $('storeMsg').textContent = text || '';
+  $('storeMsg').classList.toggle('err', err);
+}
+
+function isStoreLink(text) {
+  return /\/productos\/[^/\s]+/i.test(text);
+}
+
+function renderStoreResults() {
+  const raw = $('storeSearch').value.trim();
+  const words = isStoreLink(raw) ? [] : normalizeText(raw).split(/\s+/).filter(Boolean);
+  const rows = storeItems.filter(p => {
+    const blob = normalizeText(`${p.name} ${p.slug}`);
+    return words.every(w => blob.includes(w));
+  });
+  $('storeCount').textContent = `${rows.length} de ${storeItems.length} artículos de tu tienda`;
+  $('storeResults').innerHTML = rows.map(p => `
+    <button type="button" class="builder-card${storeProduct?.slug === p.slug ? ' on' : ''}" data-store-slug="${escapeHtml(p.slug)}">
+      <img loading="lazy" decoding="async" src="${escapeHtml(p.image || '/assets/sin-foto.svg')}" alt="">
+      <span class="builder-card-text">${p.uploaded ? '<b>Ya subido</b>' : ''}<span>${escapeHtml(p.name)}</span></span>
+    </button>`).join('') || '<p class="builder-empty">No hay artículos con esa búsqueda.</p>';
+}
+
+async function loadStoreItems(refresh = false) {
+  $('storeResults').innerHTML = '<p class="builder-empty">Leyendo tu tienda…</p>';
+  try {
+    storeItems = (await api(`/api/admin/tiendanube/products${refresh ? '?refresh=1' : ''}`)).products;
+    renderStoreResults();
+  } catch (err) {
+    $('storeResults').innerHTML = `<p class="builder-empty">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+function clearStoreForm(text) {
+  storeProduct = null;
+  $('storeFields').hidden = true;
+  $('storeEmpty').hidden = false;
+  $('storeEmpty').textContent = text || 'Elegí un artículo de la lista para ver sus talles y colores.';
+}
+
+function guessStoreCatalog(name) {
+  const text = normalizeText(name);
+  const names = argentinaCatalogNames();
+  const find = re => names.find(n => re.test(normalizeText(n))) || '';
+  if (/pijama/.test(text)) return ''; // verano o invierno: lo elige el admin
+  if (/\b(medias?|soquetes?|panty)\b/.test(text)) return find(/medias/);
+  if (/\b(boxers?|slips?|calzoncillos?)\b/.test(text) && !/dama|mujer|femenin/.test(text)) return find(/boxer/);
+  if (/bombacha|corpino|faja|body|colaless|vedetina|bedetina|bandeau|bermuda|boxer/.test(text)) return find(/lenceria/);
+  return '';
+}
+
+function storeOptionsHtml(kind, options, chosen) {
+  return options.map(o => {
+    const rows = storeProduct.variants.filter(v => v[kind] === o.name);
+    const stock = rows.some(v => v.stock === null) ? null : rows.reduce((n, v) => n + v.stock, 0);
+    return `<label class="store-option"><input type="checkbox" data-store-${kind} value="${escapeHtml(o.name)}" ${chosen.includes(o.name) ? 'checked' : ''}>
+      ${o.hex ? `<span class="store-dot" style="background:${escapeHtml(o.hex)}"></span>` : ''}${escapeHtml(o.name)}
+      ${stock === null ? '' : `<small>${stock} en tienda</small>`}</label>`;
+  }).join('');
+}
+
+function fillStoreForm({ product, current, existing }) {
+  storeProduct = product;
+  $('storeEmpty').hidden = true;
+  $('storeFields').hidden = false;
+  $('storePhotos').innerHTML = product.images.map(src => `<img src="${escapeHtml(src)}" alt="" loading="lazy">`).join('');
+  $('storeCode').value = current?.code || product.code;
+  $('storeCode').placeholder = product.sku ? `SKU ${product.sku}` : '';
+  $('storeName').value = current?.name || product.name;
+  $('storeDescription').value = current ? current.description : product.description;
+  $('storeCatalog').innerHTML = argentinaCatalogOptionsHtml(current?.catalog || guessStoreCatalog(product.name));
+  $('storePublished').checked = current ? current.published : true;
+  const sizes = product.sizes.map(name => ({ name }));
+  $('storeSizesBox').hidden = !sizes.length;
+  $('storeSizes').innerHTML = storeOptionsHtml('size', sizes, current ? current.sizes : product.sizes);
+  $('storeColorsBox').hidden = !product.colors.length;
+  $('storeColors').innerHTML = storeOptionsHtml('color', product.colors, current ? current.colors : product.colors.map(c => c.name));
+  const warnings = [];
+  if (current) warnings.push('Este artículo ya lo subiste desde la tienda. Si lo subís de nuevo, se actualiza.');
+  if (existing.length) {
+    warnings.push(`Ya hay un artículo con ese código en el catálogo: ${existing.map(p => `${p.code} ${p.name} (${catalogLabel(p.catalog)})`).join(', ')}. Si lo subís, van a aparecer los dos.`);
+  }
+  $('storeWarn').hidden = !warnings.length;
+  $('storeWarn').textContent = warnings.join(' ');
+  $('storeSubmit').textContent = current ? 'Actualizar en el catálogo' : 'Subir al catálogo';
+}
+
+async function pickStoreProduct(link) {
+  const request = ++storeRequest;
+  storeMessage('');
+  clearStoreForm('Leyendo el artículo…');
+  try {
+    const data = await api(`/api/admin/tiendanube/product?link=${encodeURIComponent(link)}`);
+    if (request !== storeRequest) return;
+    fillStoreForm(data);
+    renderStoreResults();
+    if (window.matchMedia('(max-width: 860px)').matches) $('storeForm').scrollIntoView({ behavior: 'smooth' });
+  } catch (err) {
+    if (request === storeRequest) clearStoreForm(err.message);
+  }
+}
+
+async function submitStoreProduct() {
+  const checked = kind => [...document.querySelectorAll(`#storeForm [data-store-${kind}]:checked`)].map(el => el.value);
+  const slug = storeProduct.slug;
+  const data = await api('/api/admin/tiendanube/products', {
+    method: 'POST',
+    body: {
+      slug,
+      code: $('storeCode').value,
+      name: $('storeName').value,
+      description: $('storeDescription').value,
+      catalog: $('storeCatalog').value,
+      sizes: checked('size'),
+      colors: checked('color'),
+      published: $('storePublished').checked
+    }
+  });
+  if (products.some(p => p.id === data.product.id)) upsertProduct(data.product);
+  else products.push(data.product);
+  const item = storeItems.find(p => p.slug === slug);
+  if (item) item.uploaded = true;
+  storeRequest += 1;
+  clearStoreForm('Listo. Podés elegir otro artículo para subir.');
+  storeMessage(data.updated ? `${data.product.name} quedó actualizado en el catálogo.` : `${data.product.name} ya está en el catálogo.`);
+  renderStoreResults();
+  await refreshAfterStoreChange();
+}
+
+async function refreshAfterStoreChange() {
+  fillCatalogFilters();
+  renderProducts();
+  renderPrices();
+  catalogs = (await api('/api/admin/catalogs')).catalogs || [];
+  renderCatalogs();
+}
+
+async function deleteStoreProduct(id) {
+  const p = products.find(x => x.id === id);
+  if (!p) return;
+  if (!window.confirm(`¿Eliminar "${p.name}" del catálogo? También se borran sus precios. En la Tienda Nube no cambia nada.`)) return;
+  await api(`/api/admin/tiendanube/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  products = products.filter(x => x.id !== id);
+  delete currentPrices[id];
+  delete dirtyPrices[id];
+  storeItems = [];
+  await refreshCustomCatalogs();
+  await refreshAfterStoreChange();
+  showFlash('Artículo eliminado del catálogo.');
+}
+
+function closeStoreImport() {
+  $('storeImport').hidden = true;
+  document.body.style.overflow = '';
+}
+
+function bindStoreImport() {
+  $('openStoreImport').addEventListener('click', () => {
+    storeMessage('');
+    $('storeSearch').value = '';
+    clearStoreForm();
+    $('storeImport').hidden = false;
+    document.body.style.overflow = 'hidden';
+    if (storeItems.length) renderStoreResults();
+    else loadStoreItems();
+    setTimeout(() => $('storeSearch').focus(), 30);
+  });
+  $('closeStore').addEventListener('click', closeStoreImport);
+  $('storeImport').addEventListener('click', e => { if (e.target.closest('[data-close-store]')) closeStoreImport(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('storeImport').hidden) closeStoreImport(); });
+  $('storeRefresh').addEventListener('click', () => loadStoreItems(true));
+  $('storeSearch').addEventListener('input', () => {
+    renderStoreResults();
+    const raw = $('storeSearch').value.trim();
+    if (isStoreLink(raw)) pickStoreProduct(raw);
+  });
+  $('storeResults').addEventListener('click', e => {
+    const card = e.target.closest('[data-store-slug]');
+    if (card) pickStoreProduct(card.dataset.storeSlug);
+  });
+  $('storeForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!storeProduct) return;
+    $('storeSubmit').disabled = true;
+    try { await submitStoreProduct(); } catch (err) { storeMessage(err.message, true); }
+    $('storeSubmit').disabled = false;
+  });
+}
+
 async function init() {
   const me = await api('/api/me');
   if (me.user.role !== 'admin') {
@@ -1475,6 +1672,7 @@ async function init() {
   bindCatalogBuilder();
   bindActivity();
   bindOrdersBrasil();
+  bindStoreImport();
   refreshCustomCatalogs().catch(err => showFlash(err.message, true));
 
   document.querySelectorAll('.admin-tabs [data-tab]').forEach(btn => {
@@ -1575,6 +1773,11 @@ async function init() {
       applyArgentinaCatalog([remove.dataset.removeArgentina], '')
         .then(data => { if (data) showFlash('Producto quitado de Argentina.'); })
         .catch(err => showFlash(err.message, true));
+      return;
+    }
+    const deleteStore = e.target.closest('[data-delete-store]');
+    if (deleteStore) {
+      deleteStoreProduct(deleteStore.dataset.deleteStore).catch(err => showFlash(err.message, true));
       return;
     }
     const edit = e.target.closest('[data-edit]');
