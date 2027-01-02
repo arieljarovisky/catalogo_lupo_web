@@ -44,6 +44,8 @@ const {
 } = require('./lib/lupohub-stock');
 const { sendOrderToLupohub } = require('./lib/lupohub-orders');
 const tiendanube = require('./lib/tiendanube');
+// Foto de lupo.ar → copia propia en assets/store: si la foto se cambia en la tienda, acá sigue.
+const STORE_COPIES = require('./lib/fotos-tienda.json');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const ROOT = __dirname;
@@ -101,13 +103,23 @@ const CATALOG_PRODUCT_COUNT = PRODUCTS.length;
  * Artículos subidos desde la Tienda Nube (db.storeProducts): se suman al final de los de data.js,
  * así el resto del sistema (precios, pedidos, PDF, SEO) los trata como a cualquier otro.
  */
+function withStoreCopies(p) {
+  const copy = src => STORE_COPIES[src] || src;
+  return {
+    ...p,
+    image: copy(p.image),
+    images: (p.images || []).map(copy),
+    colors: (p.colors || []).map(c => ({ ...c, image: copy(c.image), images: (c.images || []).map(copy) }))
+  };
+}
+
 function syncStoreProducts(data) {
   const base = PRODUCTS.slice(0, CATALOG_PRODUCT_COUNT);
   const baseIds = new Set(base.map(p => p.id));
   data.storeProducts = (Array.isArray(data.storeProducts) ? data.storeProducts : [])
     .filter(p => p && p.id && p.code && LOCAL_CATALOGS.has(p.catalog) && !baseIds.has(p.id));
   for (const p of PRODUCTS.splice(CATALOG_PRODUCT_COUNT)) PRODUCT_BY_ID.delete(p.id);
-  for (const p of data.storeProducts) {
+  for (const p of data.storeProducts.map(withStoreCopies)) {
     PRODUCTS.push(p);
     PRODUCT_BY_ID.set(p.id, p);
   }
@@ -831,8 +843,18 @@ function parseName(raw) {
   return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+/**
+ * Foto elegida a mano, si sigue sirviendo. Si es de la tienda se usa la copia propia; si no hay
+ * copia ni está entre las del producto (se reemplazó en lupo.ar), vale la del catálogo.
+ */
+function currentChoice(p, src) {
+  if (!src || !(isStorePhoto(src) || /^https?:\/\/[^/]*\.mitiendanube\.com\//i.test(src))) return src || '';
+  if (STORE_COPIES[src]) return STORE_COPIES[src];
+  return productPhotoSet(p).has(src) ? src : '';
+}
+
 function resolvedImage(p) {
-  return getMeta(p.id).image || p.image;
+  return currentChoice(p, getMeta(p.id).image) || p.image;
 }
 
 function sanitizeExtraColors(raw, product) {
@@ -902,7 +924,7 @@ function allResolvedColors(p) {
   const overrides = meta.colorImages || {};
   const base = (p.colors || []).map(c => {
     const code = String(c.code || '');
-    const custom = overrides[code];
+    const custom = currentChoice(p, overrides[code]);
     return {
       code: c.code,
       name: c.name,
@@ -1043,8 +1065,10 @@ async function saveDataUrl(productId, dataUrl, suffix = '') {
   }
   const safeId = String(productId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || 'producto';
   const safeSuffix = String(suffix || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-  const filename = `${safeId}${safeSuffix ? `-${safeSuffix}` : ''}-${Date.now()}.${ext}`;
+  return saveImageFile(`${safeId}${safeSuffix ? `-${safeSuffix}` : ''}-${Date.now()}.${ext}`, buf, contentType);
+}
 
+async function saveImageFile(filename, buf, contentType) {
   if (USE_PG) {
     // En Vercel el disco es temporal: la foto se guarda en Postgres y se sirve desde ahí.
     try {
@@ -1089,9 +1113,62 @@ function productPhotoSet(p) {
   return out;
 }
 
+const STORE_PHOTO_PREFIX = 'foto-tienda-';
+const isStorePhoto = src => path.basename(String(src || '')).startsWith(STORE_PHOTO_PREFIX);
+
+/**
+ * Guarda una copia propia de una foto de la tienda y devuelve su ruta. El nombre sale del link,
+ * así la misma foto no se guarda dos veces. Si no se puede copiar, queda el link.
+ */
+async function copyStorePhoto(src) {
+  if (!src || STORE_COPIES[src]) return STORE_COPIES[src] || src;
+  const buf = await fetchImageBuffer(src);
+  if (!buf?.length) {
+    console.warn('No se pudo copiar la foto de la tienda:', src);
+    return src;
+  }
+  const ext = buf.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp'
+    : buf[0] === 0xff && buf[1] === 0xd8 ? 'jpg'
+      : buf.subarray(1, 4).toString('latin1') === 'PNG' ? 'png' : '';
+  if (!ext) return src;
+  const hash = crypto.createHash('sha1').update(src).digest('hex').slice(0, 16);
+  const saved = await saveImageFile(`${STORE_PHOTO_PREFIX}${hash}.${ext}`, buf, `image/${ext === 'jpg' ? 'jpeg' : ext}`);
+  if (saved.error) console.warn('No se pudo guardar la foto de la tienda:', saved.error);
+  return saved.path ? saved.path.replace(/^\//, '') : src;
+}
+
+/** El artículo de la tienda con sus fotos copiadas (de a pocas, para no cargar la tienda). */
+async function copyStorePhotos(product) {
+  const urls = [...productPhotoSet(product)];
+  const copies = new Map();
+  for (let i = 0; i < urls.length; i += 4) {
+    await Promise.all(urls.slice(i, i + 4).map(async src => copies.set(src, await copyStorePhoto(src))));
+  }
+  const copy = src => copies.get(src) || src;
+  return {
+    ...product,
+    image: copy(product.image),
+    images: product.images.map(copy),
+    colors: product.colors.map(c => ({ ...c, image: copy(c.image), images: c.images.map(copy) }))
+  };
+}
+
+/** Borra las copias de un artículo de la tienda que ya no usa ningún otro. */
+async function deleteUnusedStorePhotos(product) {
+  const used = new Set((db.storeProducts || []).flatMap(p => [...productPhotoSet(p)]));
+  for (const src of product ? productPhotoSet(product) : []) {
+    if (isStorePhoto(src) && !used.has(src)) await deleteUploadFile(src);
+  }
+}
+
+/** Borra una foto subida a mano. Las copias de la tienda son de la galería y no se tocan. */
 async function deleteUpload(relPath) {
   const rel = String(relPath || '').replace(/\\/g, '/');
-  if (!rel) return;
+  if (!rel || isStorePhoto(rel)) return;
+  return deleteUploadFile(rel);
+}
+
+async function deleteUploadFile(rel) {
   if (/^https?:\/\//i.test(rel)) return;
   const normalized = rel.replace(/^\//, '');
   if (!normalized.startsWith('assets/uploads/')) return;
@@ -1205,8 +1282,8 @@ function productAdminView(p) {
     page: p.page || null,
     image: resolvedImage(p),
     originalImage: p.image,
-    hasCustomImage: Boolean(meta.image),
-    images: galleryWith(p.images, meta.image),
+    hasCustomImage: Boolean(currentChoice(p, meta.image)),
+    images: galleryWith(p.images, currentChoice(p, meta.image)),
     colors: resolvedColors(p, { includeHidden: true }),
     sizes: resolvedSizes(p),
     originalSizes: p.sizes || '',
@@ -1289,8 +1366,8 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
     pdf: p.pdf,
     page: p.page,
     image: resolvedImage(p),
-    hasCustomImage: Boolean(meta.image),
-    images: galleryWith(p.images, meta.image),
+    hasCustomImage: Boolean(currentChoice(p, meta.image)),
+    images: galleryWith(p.images, currentChoice(p, meta.image)),
     colors: resolvedColors(p).map(({ code, name, hex, image, images, hasCustomImage }) => ({ code, name, hex, image, images, hasCustomImage })),
     sizes: resolvedSizes(p),
     // null = no se informa stock (sin sesión, cliente sin permiso o producto oculto).
@@ -3093,7 +3170,7 @@ app.post('/api/admin/tiendanube/products', requireAdmin, async (req, res) => {
       return { code: colorCode, name: c.name, hex: c.hex, image: c.image, images: own };
     });
     const id = storeProductId(source.storeId);
-    const product = {
+    const product = await copyStorePhotos({
       id,
       code,
       name,
@@ -3108,11 +3185,12 @@ app.post('/api/admin/tiendanube/products', requireAdmin, async (req, res) => {
       description: String(body.description || '').replace(/\s+/g, ' ').trim().slice(0, 600),
       tech: [],
       store: { slug, url: source.url }
-    };
+    });
 
     // La lectura de la tienda tarda: se vuelve a leer la base para no pisar otro cambio.
     await refreshDbIfStale(true);
-    const existed = (db.storeProducts || []).some(p => p.id === id);
+    const previous = (db.storeProducts || []).find(p => p.id === id);
+    const existed = Boolean(previous);
     db.storeProducts = existed
       ? db.storeProducts.map(p => (p.id === id ? product : p))
       : [...(db.storeProducts || []), product];
@@ -3124,6 +3202,7 @@ app.post('/api/admin/tiendanube/products', requireAdmin, async (req, res) => {
     else published.add(id);
     db.publishedIds = PRODUCTS.map(p => p.id).filter(pid => published.has(pid));
     await saveDb(db, { kv: ['storeProducts', 'publishedIds'], meta: [id] });
+    await deleteUnusedStorePhotos(previous);
     res.status(existed ? 200 : 201).json({ product: productAdminView(PRODUCT_BY_ID.get(id)), updated: existed });
   } catch (err) { sendStoreError(res, err); }
 });
@@ -3135,6 +3214,7 @@ app.delete('/api/admin/tiendanube/products/:id', requireAdmin, async (req, res) 
   }
   try {
     const meta = getMeta(id);
+    const removed = db.storeProducts.find(p => p.id === id);
     for (const src of [meta.image, ...Object.values(meta.colorImages || {})]) await deleteUpload(src);
     db.storeProducts = db.storeProducts.filter(p => p.id !== id);
     syncStoreProducts(db);
@@ -3148,6 +3228,7 @@ app.delete('/api/admin/tiendanube/products/:id', requireAdmin, async (req, res) 
       prices[list.id] = { [id]: null };
     }
     await saveDb(db, { kv: ['storeProducts', 'publishedIds', 'customCatalogs'], meta: [id], prices });
+    await deleteUnusedStorePhotos(removed);
     res.json({ ok: true });
   } catch (err) { sendStoreError(res, err); }
 });
