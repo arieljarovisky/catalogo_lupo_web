@@ -5,6 +5,9 @@ las fichas). data/tiendanube-galeria.txt trae todas las fotos de cada color: si 
 está en una de esas galerías, el color muestra la galería entera (la elegida primero). Se cruza con el catálogo por código de artículo (los primeros dígitos del SKU) y por
 nombre de color. La foto de la grilla pasa a ser la del primer color que tenga foto.
 
+OJO: no volver a correrlo sin regenerar antes esos dos archivos. Muchas de esas fotos se borraron de la
+tienda en diciembre de 2026 y 54 artículos ya usan copias propias en assets/store/.
+
 Uso: python3 scripts/tiendanube-photos.py
 """
 import json

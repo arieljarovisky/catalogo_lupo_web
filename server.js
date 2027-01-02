@@ -831,8 +831,17 @@ function parseName(raw) {
   return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+/**
+ * Foto elegida a mano, si sigue sirviendo. Una foto de la tienda que ya no está entre las del
+ * producto (se reemplazó en lupo.ar) queda sin efecto y se usa la del catálogo.
+ */
+function currentChoice(p, src) {
+  if (!src || !/^https?:\/\/[^/]*\.mitiendanube\.com\//i.test(src)) return src || '';
+  return productPhotoSet(p).has(src) ? src : '';
+}
+
 function resolvedImage(p) {
-  return getMeta(p.id).image || p.image;
+  return currentChoice(p, getMeta(p.id).image) || p.image;
 }
 
 function sanitizeExtraColors(raw, product) {
@@ -902,7 +911,7 @@ function allResolvedColors(p) {
   const overrides = meta.colorImages || {};
   const base = (p.colors || []).map(c => {
     const code = String(c.code || '');
-    const custom = overrides[code];
+    const custom = currentChoice(p, overrides[code]);
     return {
       code: c.code,
       name: c.name,
@@ -1205,8 +1214,8 @@ function productAdminView(p) {
     page: p.page || null,
     image: resolvedImage(p),
     originalImage: p.image,
-    hasCustomImage: Boolean(meta.image),
-    images: galleryWith(p.images, meta.image),
+    hasCustomImage: Boolean(currentChoice(p, meta.image)),
+    images: galleryWith(p.images, currentChoice(p, meta.image)),
     colors: resolvedColors(p, { includeHidden: true }),
     sizes: resolvedSizes(p),
     originalSizes: p.sizes || '',
@@ -1289,8 +1298,8 @@ function catalogProduct(p, priceArs, { includeFob = false, priceArsOriginal = nu
     pdf: p.pdf,
     page: p.page,
     image: resolvedImage(p),
-    hasCustomImage: Boolean(meta.image),
-    images: galleryWith(p.images, meta.image),
+    hasCustomImage: Boolean(currentChoice(p, meta.image)),
+    images: galleryWith(p.images, currentChoice(p, meta.image)),
     colors: resolvedColors(p).map(({ code, name, hex, image, images, hasCustomImage }) => ({ code, name, hex, image, images, hasCustomImage })),
     sizes: resolvedSizes(p),
     // null = no se informa stock (sin sesión, cliente sin permiso o producto oculto).
